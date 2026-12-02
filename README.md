@@ -1,6 +1,6 @@
 # LaTeX2JS
 
-![LaTeX2JS](https://latex2js.com/assets/images/photo.png)
+![LaTeX2JS](https://latex2js.com/images/photo.png)
 
 Author interactive math equations and diagrams online using LaTeX and PSTricks
 
