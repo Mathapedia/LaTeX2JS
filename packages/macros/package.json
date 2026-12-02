@@ -4,7 +4,7 @@
   "description": "latex2js macros",
   "author": "Dan Lynch <pyramation@gmail.com>",
   "homepage": "https://github.com/Mathapedia/LaTeX2JS",
-  "license": "SEE LICENSE IN LICENSE",
+  "license": "MIT",
   "main": "index.js",
   "module": "esm/index.js",
   "types": "index.d.ts",
