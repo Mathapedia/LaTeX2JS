@@ -1804,7 +1804,7 @@ var LaTeX2HTML5 = (() => {
       if (Array.isArray(m)) {
         m.forEach((match) => {
           var m2 = match.match(regex);
-          contents = contents.replace(m2.input, callback.call(this, m2));
+          contents = contents.replace(m2.input, () => callback.call(this, m2));
         });
       }
       return contents;
@@ -2069,6 +2069,15 @@ var LaTeX2HTML5 = (() => {
     const label = number === null || number === void 0 ? "" : '<span class="section-number">' + number + "</span> ";
     return "<" + tag + ">" + label + title + "</" + tag + ">";
   }
+  function attribute(value, escapeHtml = false) {
+    return escapeHtml ? value.replace(/["'<>\\]/g, (c) => "&#" + c.charCodeAt(0) + ";") : value;
+  }
+  function url(value, escapeHtml) {
+    if (!escapeHtml) return value;
+    if (/[\u0000-\u001f\u007f]/.test(value)) return;
+    if (/^[^/?#]*:/.test(value) && !/^(?:https?|mailto|tel):/i.test(value.trim())) return;
+    return attribute(value, true);
+  }
   var Functions = {
     cite: function(m, contents) {
       m.forEach((match) => {
@@ -2080,19 +2089,22 @@ var LaTeX2HTML5 = (() => {
         }
         contents = contents.replace(
           m2.input,
-          '<a data-bypass="true" href="/references/' + book_id + "/" + m2[2] + '">[p' + m2[1] + "]</a>"
+          () => '<a data-bypass="true" href="/references/' + book_id + "/" + attribute(m2[2], this?.escapeHtml) + '">[p' + m2[1] + "]</a>"
         );
       });
       return contents;
     },
     img: matchrepl(/\\img\{([^}]*)\}/, function(m) {
-      return '<div class="latex2js-figure"><img src="' + m[1] + '"></div>';
+      const src = url(m[1], this?.escapeHtml);
+      if (src === void 0) return m[0];
+      return '<div class="latex2js-figure"><img src="' + src + '"></div>';
     }),
     youtube: matchrepl(/\\youtube\{([^}]*)\}/, function(m) {
-      return '<div class="latex2js-figure"><iframe width="560" height="315" src="https://www.youtube.com/embed/' + m[1] + '" frameborder="0" allowfullscreen></iframe></div>';
+      return '<div class="latex2js-figure"><iframe width="560" height="315" src="https://www.youtube.com/embed/' + attribute(m[1], this?.escapeHtml) + '" frameborder="0" allowfullscreen></iframe></div>';
     }),
     href: matchrepl(/\\href\{([^}]*)\}\{([^}]*)\}/, function(m) {
-      return '<a href="' + m[1] + '">' + m[2] + "</a>";
+      const href = url(m[1], this?.escapeHtml);
+      return href === void 0 ? m[2] : '<a href="' + href + '">' + m[2] + "</a>";
     }),
     set: matchrepl(/\\set\{([^}]*)\}/, function(m) {
       return "<i>" + m[1] + "</i>";
@@ -2163,10 +2175,10 @@ var LaTeX2HTML5 = (() => {
     newpage: simplerepl(/\\newpage/g, "<br><br>"),
     hrule: simplerepl(/\\hrule/g, "<hr>"),
     rule: matchrepl(/\\rule\{([^}]*)\}\{([^}]*)\}/, function(m) {
-      return '<span style="display:inline-block;width:' + m[1] + ";height:" + m[2] + ';background:currentColor;"></span>';
+      return '<span style="display:inline-block;width:' + attribute(m[1], this?.escapeHtml) + ";height:" + attribute(m[2], this?.escapeHtml) + ';background:currentColor;"></span>';
     }),
     textcolor: matchrepl(/\\textcolor\{([^}]*)\}\{([^}]*)\}/, function(m) {
-      return '<span style="color:' + m[1] + ';">' + m[2] + "</span>";
+      return '<span style="color:' + attribute(m[1], this?.escapeHtml) + ';">' + m[2] + "</span>";
     }),
     footnote: matchrepl(/\\footnote\{([^}]*)\}/, function(m) {
       return '<sup class="footnote">' + m[1] + "</sup>";
@@ -4299,6 +4311,7 @@ var LaTeX2HTML5 = (() => {
       this.Text = LaTeX2JS.Text;
       this.PSTricks = LaTeX2JS.PSTricks;
       this.Headers = LaTeX2JS.Headers;
+      this.escapeHtml = LaTeX2JS.escapeHtml;
       this.objects = [];
       this.environment = null;
       this.settings = this.PSTricks.Functions.psset.call(this, [
@@ -4942,7 +4955,7 @@ var LaTeX2HTML5 = (() => {
           contents += this.parseTextTransforms(line.slice(textStart, i));
           mathStart = i;
         } else {
-          contents += line.slice(mathStart, i + 1);
+          contents += this.escapeText(line.slice(mathStart, i + 1));
           textStart = i + 1;
           mathStart = -1;
         }
@@ -4954,8 +4967,11 @@ var LaTeX2HTML5 = (() => {
       }
       return contents;
     }
+    escapeText(text) {
+      return this.escapeHtml ? text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;") : text;
+    }
     parseTextTransforms(line) {
-      var contents = line;
+      var contents = this.escapeText(line);
       Object.entries(this.Text.Expressions).forEach(([k, exp]) => {
         contents = this.parseTextExpression(line, exp, k, contents);
       });
@@ -4988,6 +5004,7 @@ var LaTeX2HTML5 = (() => {
        * undeclared extension is reported rather than passing unnoticed.
        */
       this.dialect = "pstricks";
+      this.escapeHtml = false;
       this.Text = Text;
       this.Headers = Headers;
       this.Environments = Environments;

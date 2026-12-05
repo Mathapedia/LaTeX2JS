@@ -6,5 +6,5 @@ interface VerbatimProps {
 }
 
 export default ({ lines }: VerbatimProps) => (
-  <pre className="verbatim" dangerouslySetInnerHTML={{ __html: lines.join('\n') }} />
+  <pre className="verbatim">{lines.join('\n')}</pre>
 );

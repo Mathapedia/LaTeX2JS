@@ -22,7 +22,7 @@ export const matchrepl = function (
     if (Array.isArray(m)) {
       m.forEach((match: any) => {
         var m2 = match.match(regex);
-        contents = contents.replace(m2.input, callback.call(this, m2));
+        contents = contents.replace(m2.input, () => callback.call(this, m2));
       });
     }
     return contents;
