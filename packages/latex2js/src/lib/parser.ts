@@ -237,6 +237,7 @@ class Parser {
   settings: any;
   diagnostics: Diagnostic[];
   dialect: 'pstricks' | 'latex2js';
+  readonly escapeHtml: boolean;
   counters: Counters;
   /** Style defaults declared by \psset, kept apart from `settings`. */
   style: { [key: string]: any };
@@ -254,6 +255,7 @@ class Parser {
     this.Text = LaTeX2JS.Text;
     this.PSTricks = LaTeX2JS.PSTricks;
     this.Headers = LaTeX2JS.Headers;
+    this.escapeHtml = LaTeX2JS.escapeHtml;
     this.objects = [];
     this.environment = null;
     this.settings = this.PSTricks.Functions.psset.call(this, [
@@ -1058,7 +1060,7 @@ class Parser {
         contents += this.parseTextTransforms(line.slice(textStart, i));
         mathStart = i;
       } else {
-        contents += line.slice(mathStart, i + 1);
+        contents += this.escapeText(line.slice(mathStart, i + 1));
         textStart = i + 1;
         mathStart = -1;
       }
@@ -1073,8 +1075,14 @@ class Parser {
     return contents;
   }
 
+  escapeText(text: string): string {
+    return this.escapeHtml
+      ? text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      : text;
+  }
+
   parseTextTransforms(line: string): string {
-    var contents = line;
+    var contents = this.escapeText(line);
     Object.entries(this.Text.Expressions).forEach(([k, exp]: [string, any]) => {
       contents = this.parseTextExpression(line, exp, k, contents);
     });

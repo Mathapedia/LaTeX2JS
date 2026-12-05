@@ -67,6 +67,7 @@ export class LaTeX extends Component<LaTeXProps, LaTeXState> {
 
     if (this.parsedContent !== this.props.content) {
       const latex = new LaTeX2HTML5();
+      latex.escapeHtml = true;
       this.parsed = latex.parse(this.props.content);
       this.parsedContent = this.props.content;
 
@@ -94,3 +95,19 @@ export class LaTeX extends Component<LaTeXProps, LaTeXState> {
     );
   }
 }
+
+export const blockDefinitions = [{
+  context: 'web',
+  category: 'latex2js',
+  name: 'Tex',
+  props: [{ name: 'content', type: 'string', required: true }],
+}];
+
+function TexBlock({ props }: { props: Record<string, unknown> }) {
+  if (typeof props.content !== 'string') {
+    return <div role="alert">TeX requires string content.</div>;
+  }
+  return <LaTeX content={props.content} />;
+}
+
+export const blockRegistry = { 'latex2js:Tex': TexBlock };

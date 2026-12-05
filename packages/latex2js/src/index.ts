@@ -25,6 +25,7 @@ export default class LaTeX2HTML5 {
    * undeclared extension is reported rather than passing unnoticed.
    */
   dialect: 'pstricks' | 'latex2js' = 'pstricks';
+  escapeHtml = false;
 
   constructor(
     Text = TextExt,

@@ -1,11 +1,114 @@
 import * as React from 'react';
+import { createRoot } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
 import LaTeX2HTML5 from 'latex2js';
+import * as mathjax from 'mathjaxjs';
 
 import nicebox from '../src/components/nicebox';
 import enumerate from '../src/components/enumerate';
 import math from '../src/components/math';
-import { LaTeX } from '../src';
+import { blockDefinitions, blockRegistry, LaTeX } from '../src';
+
+it('renders the resolved content of a latex2js:Tex block and updates it', async () => {
+  expect(blockDefinitions).toContainEqual({
+    context: 'web', category: 'latex2js', name: 'Tex',
+    props: [{ name: 'content', type: 'string', required: true }],
+  });
+  const load = jest.spyOn(mathjax, 'loadMathJax').mockImplementation(async callback => { callback?.(); });
+  const host = document.createElement('div');
+  const root = createRoot(host);
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  try {
+    const Tex = blockRegistry['latex2js:Tex'];
+    await React.act(async () => root.render(<Tex props={{ content: '$a = 2$' }} />));
+    expect(host.textContent).toContain('a = 2');
+    await React.act(async () => root.render(<Tex props={{ content: '$a = 5$' }} />));
+    expect(host.textContent).toContain('a = 5');
+    expect(host.textContent).not.toContain('a = 2');
+  } finally {
+    React.act(() => root.unmount());
+    load.mockRestore();
+  }
+});
+
+it('renders author HTML as text without disturbing TeX or PSTricks', async () => {
+  const image = '<img src=x onerror="void(0)">';
+  const script = '<script>/* inert */</script>';
+  const url = 'https://example.com/?a="quoted"&b=2';
+  const content = String.raw`\textbf{Bold} $x < y$ ${image} ${script}
+\href{${url}}{Read more}
+\begin{nicebox}
+${script}
+\end{nicebox}
+\begin{itemize}
+\item ${image}
+\end{itemize}
+\begin{verbatim}
+${script}
+\end{verbatim}
+\begin{pspicture}(0,0)(2,2)
+\psplot[algebraic]{0}{2}{x}
+\rput(1,1){${image} $x < y$}
+\end{pspicture}`;
+  const load = jest.spyOn(mathjax, 'loadMathJax').mockImplementation(async callback => { callback?.(); });
+  const raf = jest.spyOn(window, 'requestAnimationFrame').mockImplementation(callback => {
+    queueMicrotask(() => callback(0));
+    return 0;
+  });
+  const host = document.createElement('div');
+  document.body.appendChild(host);
+  const root = createRoot(host);
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  try {
+    const Tex = blockRegistry['latex2js:Tex'];
+    await React.act(async () => root.render(<Tex props={{ content }} />));
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(host.querySelector('img, script')).toBeNull();
+    expect(host.querySelector('.para')?.textContent).toContain(image + ' ' + script);
+    expect(host.querySelector('.para b')?.textContent).toBe('Bold');
+    expect(host.querySelector('.para')?.textContent).toContain('$x < y$');
+    expect(host.querySelector('a')?.getAttribute('href')).toBe(url);
+    expect(host.querySelector('.nicebox')?.textContent).toContain(script);
+    expect(host.querySelector('li')?.textContent).toContain(image);
+    expect(host.querySelector('pre')?.textContent).toContain(script);
+    expect(host.querySelector('svg path.psplot')).not.toBeNull();
+    expect(host.querySelector('[data-rput-x]')?.textContent).toBe(image + ' $x < y$');
+  } finally {
+    React.act(() => root.unmount());
+    host.remove();
+    raf.mockRestore();
+    load.mockRestore();
+  }
+});
+
+describe('TeX block URLs', () => {
+  it.each([
+    ['trims whitespace around URL arguments', String.raw`\href{
+https://example.com/page
+}{Read more}
+\img{
+https://example.com/figure.png
+}`, 'https://example.com/page', 'https://example.com/figure.png'],
+    ['preserves query parameters written with HTML entities', String.raw`\href{https://example.com/page?a=1&amp;b=2}{Read more}
+\img{https://example.com/figure.png?a=1&#38;b=2}`, 'https://example.com/page?a=1&b=2', 'https://example.com/figure.png?a=1&b=2'],
+    ['keeps semicolonless ampersands and fragments literal', String.raw`\href{https://example.com/page?a=1&copy}{Read more}
+\img{https://example.com/figure.png?a=1&#2024}`, 'https://example.com/page?a=1&copy', 'https://example.com/figure.png?a=1&#2024'],
+  ])('%s', async (_label, content, href, src) => {
+    const load = jest.spyOn(mathjax, 'loadMathJax').mockImplementation(async callback => { callback?.(); });
+    const host = document.createElement('div');
+    const root = createRoot(host);
+    Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+    try {
+      const Tex = blockRegistry['latex2js:Tex'];
+      await React.act(async () => root.render(<Tex props={{ content }} />));
+      expect(host.querySelector('a')?.getAttribute('href')).toBe(href);
+      expect(host.querySelector('img')?.getAttribute('src')).toBe(src);
+    } finally {
+      React.act(() => root.unmount());
+      load.mockRestore();
+    }
+  });
+});
 
 describe('nicebox', () => {
   it('renders the parser-provided lines, not children', () => {

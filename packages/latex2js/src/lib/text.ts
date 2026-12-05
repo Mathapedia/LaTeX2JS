@@ -1,4 +1,5 @@
 import { matchrepl, simplerepl } from '@latex2js/utils';
+import { decodeHTMLStrict } from 'entities';
 
 export const Expressions = {
   emph: /\\emph\{[^}]*\}/g,
@@ -66,8 +67,21 @@ function heading(tag: string, level: string, m: RegExpMatchArray, parser: any): 
   return '<' + tag + '>' + label + title + '</' + tag + '>';
 }
 
+function attribute(value: string, escapeHtml = false): string {
+  return escapeHtml ? value.replace(/["'<>\\]/g, c => '&#' + c.charCodeAt(0) + ';') : value;
+}
+
+function url(value: string, escapeHtml: boolean): string | undefined {
+  if (!escapeHtml) return value;
+  const source = value.replace(/&(amp|lt|gt);/g, entity => decodeHTMLStrict(entity));
+  const trimmed = decodeHTMLStrict(source).trim();
+  if (/[\u0000-\u001f\u007f]/.test(trimmed)) return;
+  if (/^[^/?#]*:/.test(trimmed) && !/^(?:https?|mailto|tel):/i.test(trimmed)) return;
+  return attribute(trimmed.replace(/&/g, '&amp;'), true);
+}
+
 export const Functions = {
-  cite: function(m: any[], contents: string): string {
+  cite: function(this: { escapeHtml?: boolean }, m: any[], contents: string): string {
     m.forEach((match: any) => {
       var m2 = match.match(/\\cite\[(\d+)\]\{([^}]*)\}/);
       var m = location.pathname.match(/\/books\/(\d+)\//);
@@ -77,10 +91,10 @@ export const Functions = {
       }
       contents = contents.replace(
         m2.input,
-        '<a data-bypass="true" href="/references/' +
+        () => '<a data-bypass="true" href="/references/' +
           book_id +
           '/' +
-          m2[2] +
+          attribute(m2[2], this?.escapeHtml) +
           '">[p' +
           m2[1] +
           ']</a>'
@@ -89,21 +103,24 @@ export const Functions = {
     return contents;
   },
   img: matchrepl(/\\img\{([^}]*)\}/, function(m: RegExpMatchArray) {
+    const src = url(m[1], this?.escapeHtml);
+    if (src === undefined) return m[0];
     return (
       '<div class="latex2js-figure"><img src="' +
-      m[1] +
+      src +
       '"></div>'
     );
   }),
   youtube: matchrepl(/\\youtube\{([^}]*)\}/, function(m: RegExpMatchArray) {
     return (
       '<div class="latex2js-figure"><iframe width="560" height="315" src="https://www.youtube.com/embed/' +
-      m[1] +
+      attribute(m[1], this?.escapeHtml) +
       '" frameborder="0" allowfullscreen></iframe></div>'
     );
   }),
   href: matchrepl(/\\href\{([^}]*)\}\{([^}]*)\}/, function(m: RegExpMatchArray) {
-    return '<a href="' + m[1] + '">' + m[2] + '</a>';
+    const href = url(m[1], this?.escapeHtml);
+    return href === undefined ? m[2] : '<a href="' + href + '">' + m[2] + '</a>';
   }),
   set: matchrepl(/\\set\{([^}]*)\}/, function(m: RegExpMatchArray) {
     return '<i>' + m[1] + '</i>';
@@ -176,14 +193,14 @@ export const Functions = {
   rule: matchrepl(/\\rule\{([^}]*)\}\{([^}]*)\}/, function(m: RegExpMatchArray) {
     return (
       '<span style="display:inline-block;width:' +
-      m[1] +
+      attribute(m[1], this?.escapeHtml) +
       ';height:' +
-      m[2] +
+      attribute(m[2], this?.escapeHtml) +
       ';background:currentColor;"></span>'
     );
   }),
   textcolor: matchrepl(/\\textcolor\{([^}]*)\}\{([^}]*)\}/, function(m: RegExpMatchArray) {
-    return '<span style="color:' + m[1] + ';">' + m[2] + '</span>';
+    return '<span style="color:' + attribute(m[1], this?.escapeHtml) + ';">' + m[2] + '</span>';
   }),
   footnote: matchrepl(/\\footnote\{([^}]*)\}/, function(m: RegExpMatchArray) {
     return '<sup class="footnote">' + m[1] + '</sup>';
