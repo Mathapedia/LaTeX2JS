@@ -2444,8 +2444,8 @@ var LaTeX2HTML5 = (() => {
     return -1;
   }
   var htmlDecoder = /* @__PURE__ */ getDecoder(htmlDecodeTree);
-  function decodeHTMLAttribute(htmlAttribute) {
-    return htmlDecoder(htmlAttribute, DecodingMode.Attribute);
+  function decodeHTMLStrict(htmlString) {
+    return htmlDecoder(htmlString, DecodingMode.Strict);
   }
 
   // ../../node_modules/.pnpm/entities@6.0.1/node_modules/entities/dist/esm/escape.js
@@ -2524,8 +2524,8 @@ var LaTeX2HTML5 = (() => {
   }
   function url(value, escapeHtml) {
     if (!escapeHtml) return value;
-    const source = value.replace(/&(amp|lt|gt);/g, (entity) => decodeHTMLAttribute(entity));
-    const trimmed = decodeHTMLAttribute(source).trim();
+    const source = value.replace(/&(amp|lt|gt);/g, (entity) => decodeHTMLStrict(entity));
+    const trimmed = decodeHTMLStrict(source).trim();
     if (/[\u0000-\u001f\u007f]/.test(trimmed)) return;
     if (/^[^/?#]*:/.test(trimmed) && !/^(?:https?|mailto|tel):/i.test(trimmed)) return;
     return attribute(trimmed.replace(/&/g, "&amp;"), true);

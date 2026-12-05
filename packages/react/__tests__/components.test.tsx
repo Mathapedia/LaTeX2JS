@@ -91,6 +91,8 @@ https://example.com/figure.png
 }`, 'https://example.com/page', 'https://example.com/figure.png'],
     ['preserves query parameters written with HTML entities', String.raw`\href{https://example.com/page?a=1&amp;b=2}{Read more}
 \img{https://example.com/figure.png?a=1&#38;b=2}`, 'https://example.com/page?a=1&b=2', 'https://example.com/figure.png?a=1&b=2'],
+    ['keeps semicolonless ampersands and fragments literal', String.raw`\href{https://example.com/page?a=1&copy}{Read more}
+\img{https://example.com/figure.png?a=1&#2024}`, 'https://example.com/page?a=1&copy', 'https://example.com/figure.png?a=1&#2024'],
   ])('%s', async (_label, content, href, src) => {
     const load = jest.spyOn(mathjax, 'loadMathJax').mockImplementation(async callback => { callback?.(); });
     const host = document.createElement('div');
