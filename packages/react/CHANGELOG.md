@@ -3,6 +3,17 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+# [4.5.0](https://github.com/Mathapedia/LaTeX2JS/compare/latex2react@4.4.4...latex2react@4.5.0) (2026-12-05)
+
+
+### Features
+
+* **react:** export latex2js:Tex block definition and registry layer ([#46](https://github.com/Mathapedia/LaTeX2JS/issues/46)) ([49d3df2](https://github.com/Mathapedia/LaTeX2JS/commit/49d3df24534bfc55c2dd50c0610236dd7a28bf6b))
+
+
+
+
+
 ## [4.4.5](https://github.com/Mathapedia/LaTeX2JS/compare/latex2react@4.4.4...latex2react@4.4.5) (2026-12-04)
 
 **Note:** Version bump only for package latex2react

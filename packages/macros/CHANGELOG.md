@@ -3,6 +3,14 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+# [3.3.0](https://github.com/Mathapedia/LaTeX2JS/compare/@latex2js/macros@3.2.0...@latex2js/macros@3.3.0) (2026-12-05)
+
+**Note:** Version bump only for package @latex2js/macros
+
+
+
+
+
 ## [3.2.1](https://github.com/Mathapedia/LaTeX2JS/compare/@latex2js/macros@3.2.0...@latex2js/macros@3.2.1) (2026-12-04)
 
 **Note:** Version bump only for package @latex2js/macros
