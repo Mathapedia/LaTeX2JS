@@ -94,3 +94,19 @@ export class LaTeX extends Component<LaTeXProps, LaTeXState> {
     );
   }
 }
+
+export const blockDefinitions = [{
+  context: 'web',
+  category: 'latex2js',
+  name: 'Tex',
+  props: [{ name: 'content', type: 'string', required: true }],
+}];
+
+function TexBlock({ props }: { props: Record<string, unknown> }) {
+  if (typeof props.content !== 'string') {
+    return <div role="alert">TeX requires string content.</div>;
+  }
+  return <LaTeX content={props.content} />;
+}
+
+export const blockRegistry = { 'latex2js:Tex': TexBlock };

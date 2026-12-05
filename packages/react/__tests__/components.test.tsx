@@ -1,11 +1,35 @@
 import * as React from 'react';
+import { createRoot } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
 import LaTeX2HTML5 from 'latex2js';
+import * as mathjax from 'mathjaxjs';
 
 import nicebox from '../src/components/nicebox';
 import enumerate from '../src/components/enumerate';
 import math from '../src/components/math';
-import { LaTeX } from '../src';
+import { blockDefinitions, blockRegistry, LaTeX } from '../src';
+
+it('renders the resolved content of a latex2js:Tex block and updates it', async () => {
+  expect(blockDefinitions).toContainEqual({
+    context: 'web', category: 'latex2js', name: 'Tex',
+    props: [{ name: 'content', type: 'string', required: true }],
+  });
+  const load = jest.spyOn(mathjax, 'loadMathJax').mockImplementation(async callback => { callback?.(); });
+  const host = document.createElement('div');
+  const root = createRoot(host);
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  try {
+    const Tex = blockRegistry['latex2js:Tex'];
+    await React.act(async () => root.render(<Tex props={{ content: '$a = 2$' }} />));
+    expect(host.textContent).toContain('a = 2');
+    await React.act(async () => root.render(<Tex props={{ content: '$a = 5$' }} />));
+    expect(host.textContent).toContain('a = 5');
+    expect(host.textContent).not.toContain('a = 2');
+  } finally {
+    React.act(() => root.unmount());
+    load.mockRestore();
+  }
+});
 
 describe('nicebox', () => {
   it('renders the parser-provided lines, not children', () => {

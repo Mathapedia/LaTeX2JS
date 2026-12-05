@@ -2,6 +2,12 @@
 
 React components for LaTeX rendering with support for mathematical notation, PSTricks graphics, and interactive elements.
 
+## Blocks
+
+Compose the exported `blockRegistry` into a Blocks renderer to render
+`latex2js:Tex`. The exported `blockDefinitions` declares its required
+`content` string, which accepts both TeX math and PSTricks source.
+
 ## Installation
 
 ```bash
