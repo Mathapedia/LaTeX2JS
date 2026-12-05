@@ -81,6 +81,30 @@ ${script}
   }
 });
 
+describe('TeX block URLs', () => {
+  it('renders links and images whose URLs are on their own lines', async () => {
+    const content = String.raw`\href{
+https://example.com/page
+}{Read more}
+\img{
+https://example.com/figure.png
+}`;
+    const load = jest.spyOn(mathjax, 'loadMathJax').mockImplementation(async callback => { callback?.(); });
+    const host = document.createElement('div');
+    const root = createRoot(host);
+    Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+    try {
+      const Tex = blockRegistry['latex2js:Tex'];
+      await React.act(async () => root.render(<Tex props={{ content }} />));
+      expect(host.querySelector('a')?.getAttribute('href')).toBe('https://example.com/page');
+      expect(host.querySelector('img')?.getAttribute('src')).toBe('https://example.com/figure.png');
+    } finally {
+      React.act(() => root.unmount());
+      load.mockRestore();
+    }
+  });
+});
+
 describe('nicebox', () => {
   it('renders the parser-provided lines, not children', () => {
     const html = renderToStaticMarkup(

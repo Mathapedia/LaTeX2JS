@@ -72,9 +72,10 @@ function attribute(value: string, escapeHtml = false): string {
 
 function url(value: string, escapeHtml: boolean): string | undefined {
   if (!escapeHtml) return value;
-  if (/[\u0000-\u001f\u007f]/.test(value)) return;
-  if (/^[^/?#]*:/.test(value) && !/^(?:https?|mailto|tel):/i.test(value.trim())) return;
-  return attribute(value, true);
+  const trimmed = value.trim();
+  if (/[\u0000-\u001f\u007f]/.test(trimmed)) return;
+  if (/^[^/?#]*:/.test(trimmed) && !/^(?:https?|mailto|tel):/i.test(trimmed)) return;
+  return attribute(trimmed, true);
 }
 
 export const Functions = {
