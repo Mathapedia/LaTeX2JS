@@ -1,4 +1,5 @@
 import { matchrepl, simplerepl } from '@latex2js/utils';
+import { decodeHTMLAttribute } from 'entities';
 
 export const Expressions = {
   emph: /\\emph\{[^}]*\}/g,
@@ -72,10 +73,11 @@ function attribute(value: string, escapeHtml = false): string {
 
 function url(value: string, escapeHtml: boolean): string | undefined {
   if (!escapeHtml) return value;
-  const trimmed = value.trim();
+  const source = value.replace(/&(amp|lt|gt);/g, entity => decodeHTMLAttribute(entity));
+  const trimmed = decodeHTMLAttribute(source).trim();
   if (/[\u0000-\u001f\u007f]/.test(trimmed)) return;
   if (/^[^/?#]*:/.test(trimmed) && !/^(?:https?|mailto|tel):/i.test(trimmed)) return;
-  return attribute(trimmed, true);
+  return attribute(trimmed.replace(/&/g, '&amp;'), true);
 }
 
 export const Functions = {

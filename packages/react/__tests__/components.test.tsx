@@ -82,13 +82,16 @@ ${script}
 });
 
 describe('TeX block URLs', () => {
-  it('renders links and images whose URLs are on their own lines', async () => {
-    const content = String.raw`\href{
+  it.each([
+    ['trims whitespace around URL arguments', String.raw`\href{
 https://example.com/page
 }{Read more}
 \img{
 https://example.com/figure.png
-}`;
+}`, 'https://example.com/page', 'https://example.com/figure.png'],
+    ['preserves query parameters written with HTML entities', String.raw`\href{https://example.com/page?a=1&amp;b=2}{Read more}
+\img{https://example.com/figure.png?a=1&#38;b=2}`, 'https://example.com/page?a=1&b=2', 'https://example.com/figure.png?a=1&b=2'],
+  ])('%s', async (_label, content, href, src) => {
     const load = jest.spyOn(mathjax, 'loadMathJax').mockImplementation(async callback => { callback?.(); });
     const host = document.createElement('div');
     const root = createRoot(host);
@@ -96,8 +99,8 @@ https://example.com/figure.png
     try {
       const Tex = blockRegistry['latex2js:Tex'];
       await React.act(async () => root.render(<Tex props={{ content }} />));
-      expect(host.querySelector('a')?.getAttribute('href')).toBe('https://example.com/page');
-      expect(host.querySelector('img')?.getAttribute('src')).toBe('https://example.com/figure.png');
+      expect(host.querySelector('a')?.getAttribute('href')).toBe(href);
+      expect(host.querySelector('img')?.getAttribute('src')).toBe(src);
     } finally {
       React.act(() => root.unmount());
       load.mockRestore();
