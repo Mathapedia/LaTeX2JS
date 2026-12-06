@@ -45,8 +45,9 @@ export class LaTeX extends Component<LaTeXProps, LaTeXState> {
     });
   }
 
-  componentDidUpdate() {
-    if (this.state.mathJaxLoaded) {
+  componentDidUpdate(previousProps: LaTeXProps, previousState: LaTeXState) {
+    if (this.state.mathJaxLoaded &&
+        (!previousState.mathJaxLoaded || previousProps.content !== this.props.content)) {
       this.typesetMath();
     }
   }
@@ -54,6 +55,7 @@ export class LaTeX extends Component<LaTeXProps, LaTeXState> {
   typesetMath = () => {
     const mathJax = getMathJax();
     if (mathJax && mathJax.typesetPromise && this.containerRef.current) {
+      mathJax.texReset?.();
       mathJax.typesetPromise([this.containerRef.current]).catch((err: any) => {
         console.error('MathJax typesetting failed:', err);
       });

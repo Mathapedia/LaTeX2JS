@@ -131,6 +131,49 @@ it('clears old MathJax output and recompiles the document after heading and macr
   }
 });
 
+it('keeps labeled equation numbering stable after a heading edit', async () => {
+  const load = jest.spyOn(mathjax, 'loadMathJax').mockImplementation(async callback => { callback?.(); });
+  let number = 0;
+  const labels = new Map<string, number>();
+  const texReset = jest.fn(() => { number = 0; labels.clear(); });
+  const typesetClear = jest.fn();
+  const typesetPromise = async ([scope]: HTMLElement[]) => {
+    const walker = document.createTreeWalker(scope, NodeFilter.SHOW_TEXT);
+    let node: Node | null;
+    while ((node = walker.nextNode())) {
+      const label = node.textContent?.match(/\\label\{([^}]+)\}/)?.[1];
+      if (label) {
+        if (labels.has(label)) throw new Error('Duplicate equation label: ' + label);
+        labels.set(label, ++number);
+      }
+      const ref = node.textContent?.match(/\\eqref\{([^}]+)\}/)?.[1];
+      if (ref) {
+        const output = document.createElement('mjx-container');
+        output.textContent = '(' + labels.get(ref) + ')';
+        node.parentNode!.replaceChild(output, node);
+        break;
+      }
+    }
+  };
+  const get = jest.spyOn(mathjax, 'getMathJax').mockReturnValue({ typesetPromise, typesetClear, texReset });
+  const host = document.createElement('div');
+  const root = createRoot(host);
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  const content = (heading: string) =>
+    '<h4>' + heading + '</h4>\n\\begin{equation}\nx=1\\label{same}\n\\end{equation}\nSee \\eqref{same}.';
+  try {
+    await React.act(async () => root.render(<LaTeX content={content('Before')} />));
+    expect(host.querySelector('mjx-container')?.textContent).toBe('(1)');
+    await React.act(async () => root.render(<LaTeX content={content('After')} />));
+    expect(host.querySelector('h4')?.textContent).toBe('After');
+    expect(host.querySelector('mjx-container')?.textContent).toBe('(1)');
+  } finally {
+    React.act(() => root.unmount());
+    get.mockRestore();
+    load.mockRestore();
+  }
+});
+
 it('renders author HTML as text without disturbing TeX or PSTricks', async () => {
   const image = '<img src=x onerror="void(0)">';
   const script = '<script>/* inert */</script>';
@@ -452,7 +495,7 @@ describe('LaTeX', () => {
     (instance as any).state = { mathJaxLoaded: true };
     const typesetMath = jest.spyOn(instance, 'typesetMath').mockImplementation(() => {});
 
-    instance.componentDidUpdate();
+    instance.componentDidUpdate({ content: 'previous content' }, { mathJaxLoaded: true });
 
     expect(typesetMath).toHaveBeenCalledTimes(1);
     typesetMath.mockRestore();
