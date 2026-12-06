@@ -26,6 +26,7 @@ export default class LaTeX2HTML5 {
    */
   dialect: 'pstricks' | 'latex2js' = 'pstricks';
   escapeHtml = false;
+  allowAuthorFormatting = false;
 
   constructor(
     Text = TextExt,
