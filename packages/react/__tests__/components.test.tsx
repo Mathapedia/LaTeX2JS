@@ -315,6 +315,25 @@ it.each([
   }
 });
 
+it('keeps the FS Examples piecewise equation and follow-up math in one paragraph', async () => {
+  const content = String.raw`2) Consider a periodic signal in continuous defined by $x(t) = \begin{cases} 1 & -T/2 \leq t \leq T/2  \\ 0 & \mbox{otherwise} \end{cases}$, where $T \in \R$, and $T/2 \langle  p/2$.`;
+  const load = jest.spyOn(mathjax, 'loadMathJax').mockImplementation(async callback => { callback?.(); });
+  const host = document.createElement('div');
+  const root = createRoot(host);
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  try {
+    await React.act(async () => root.render(<LaTeX content={content} />));
+    const paragraph = host.querySelector('.math p');
+    expect(paragraph?.childNodes).toHaveLength(1);
+    expect(paragraph?.textContent?.replace(/\s+/g, ' ').replace('\\end{cases} $', '\\end{cases}$')).toBe(
+      content.replace(/\s+/g, ' ')
+    );
+  } finally {
+    React.act(() => root.unmount());
+    load.mockRestore();
+  }
+});
+
 it('does not let a price or a URL dollar sign suppress prose formatting', async () => {
   const content = String.raw`Cost $5 <b>each</b>.
 \href{https://example.com/?price=$5}{Price} <em>today</em>.

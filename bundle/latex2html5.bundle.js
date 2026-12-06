@@ -5493,7 +5493,8 @@ var LaTeX2HTML5 = (() => {
     remainingMathTokens(lines, tokenLines, lineIndex, tokenIndex) {
       const rest = tokenLines[lineIndex].slice(tokenIndex + 1);
       for (let i = lineIndex + 1; i < lines.length && lines[i] && lines[i] !== "<br>"; i++) {
-        if (tokenLines[i].filter(([token]) => token === "$").length > 1) break;
+        const dollars = tokenLines[i].filter(([token]) => token === "$").length;
+        if (dollars > 0 && dollars % 2 === 0) break;
         rest.push(...tokenLines[i]);
       }
       return rest;
