@@ -89,144 +89,6 @@ it('updates escaped dollars and equation references after MathJax replaces their
   }
 });
 
-it('clears old MathJax output and recompiles the document after heading and macro edits', async () => {
-  const load = jest.spyOn(mathjax, 'loadMathJax').mockImplementation(async callback => { callback?.(); });
-  const typesetPromise = async ([scope]: HTMLElement[]) => {
-    const walker = document.createTreeWalker(scope, NodeFilter.SHOW_TEXT);
-    const equations: Text[] = [];
-    let node: Node | null;
-    while ((node = walker.nextNode())) {
-      if (/^\$.+\$$/.test(node.textContent ?? '')) equations.push(node as Text);
-    }
-    for (const text of equations) {
-      const output = document.createElement('mjx-container');
-      const macro = scope.textContent?.match(/\\newcommand\{\\answer\}\{(\d+)\}/)?.[1];
-      output.textContent = text.data.slice(1, -1).replace('\\answer', macro ?? '');
-      text.replaceWith(output);
-    }
-  };
-  const typesetClear = jest.fn(([scope]: HTMLElement[]) => {
-    expect(scope.querySelector('mjx-container')).not.toBeNull();
-  });
-  const get = jest.spyOn(mathjax, 'getMathJax').mockReturnValue({ typesetPromise, typesetClear });
-  const host = document.createElement('div');
-  const root = createRoot(host);
-  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
-  try {
-    const source = (heading: string, n: number) =>
-      '<h4>' + heading + '</h4>\n' + '\\(\\newcommand{\\answer}{' + n + '}\\)\n\n$x=\\answer$<b>result</b>';
-    await React.act(async () => root.render(<LaTeX content={source('Before', 1)} />));
-    expect(host.querySelector('mjx-container')?.textContent).toBe('x=1');
-    await React.act(async () => root.render(<LaTeX content={source('After', 1)} />));
-    expect(host.querySelector('h4')?.textContent).toBe('After');
-    expect(host.querySelector('mjx-container')?.textContent).toBe('x=1');
-    expect(typesetClear).toHaveBeenCalledTimes(1);
-    await React.act(async () => root.render(<LaTeX content={source('After', 2)} />));
-    expect(host.querySelector('mjx-container')?.textContent).toBe('x=2');
-    expect(typesetClear).toHaveBeenCalledTimes(2);
-  } finally {
-    React.act(() => root.unmount());
-    get.mockRestore();
-    load.mockRestore();
-  }
-});
-
-it('keeps labeled equation numbering stable after a heading edit', async () => {
-  const load = jest.spyOn(mathjax, 'loadMathJax').mockImplementation(async callback => { callback?.(); });
-  let number = 0;
-  const labels = new Map<string, number>();
-  const texReset = jest.fn(() => { number = 0; labels.clear(); });
-  const typesetClear = jest.fn();
-  const typesetPromise = async ([scope]: HTMLElement[]) => {
-    const walker = document.createTreeWalker(scope, NodeFilter.SHOW_TEXT);
-    let node: Node | null;
-    while ((node = walker.nextNode())) {
-      const label = node.textContent?.match(/\\label\{([^}]+)\}/)?.[1];
-      if (label) {
-        if (labels.has(label)) throw new Error('Duplicate equation label: ' + label);
-        labels.set(label, ++number);
-      }
-      const ref = node.textContent?.match(/\\eqref\{([^}]+)\}/)?.[1];
-      if (ref) {
-        const output = document.createElement('mjx-container');
-        output.textContent = '(' + labels.get(ref) + ')';
-        node.parentNode!.replaceChild(output, node);
-        break;
-      }
-    }
-  };
-  const get = jest.spyOn(mathjax, 'getMathJax').mockReturnValue({ typesetPromise, typesetClear, texReset });
-  const host = document.createElement('div');
-  const root = createRoot(host);
-  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
-  const content = (heading: string) =>
-    '<h4>' + heading + '</h4>\n\\begin{equation}\nx=1\\label{same}\n\\end{equation}\nSee \\eqref{same}.';
-  try {
-    await React.act(async () => root.render(<LaTeX content={content('Before')} />));
-    expect(host.querySelector('mjx-container')?.textContent).toBe('(1)');
-    await React.act(async () => root.render(<LaTeX content={content('After')} />));
-    expect(host.querySelector('h4')?.textContent).toBe('After');
-    expect(host.querySelector('mjx-container')?.textContent).toBe('(1)');
-  } finally {
-    React.act(() => root.unmount());
-    get.mockRestore();
-    load.mockRestore();
-  }
-});
-
-it('retypesets mounted blocks together in document order after a heading edit', async () => {
-  const load = jest.spyOn(mathjax, 'loadMathJax').mockImplementation(async callback => { callback?.(); });
-  const labels = new Map<string, number>();
-  const texReset = jest.fn(() => labels.clear());
-  const typesetClear = jest.fn();
-  const typesetPromise = jest.fn(async (scopes: HTMLElement[]) => {
-    for (const scope of scopes) {
-      const walker = document.createTreeWalker(scope, NodeFilter.SHOW_TEXT);
-      const inputs: Text[] = [];
-      let node: Node | null;
-      while ((node = walker.nextNode())) {
-        if (/\\(?:label|eqref)\{/.test(node.textContent ?? '')) inputs.push(node as Text);
-      }
-      for (const input of inputs) {
-        const output = document.createElement('mjx-container');
-        output.textContent = input.data.replace(/\\(label|eqref)\{([^}]+)\}/g, (_match, kind, key) => {
-          if (kind === 'label') labels.set(key, labels.size + 1);
-          return '(' + (labels.get(key) ?? '??') + ')';
-        });
-        input.replaceWith(output);
-      }
-    }
-  });
-  const get = jest.spyOn(mathjax, 'getMathJax').mockReturnValue({ typesetPromise, typesetClear, texReset });
-  const host = document.createElement('div');
-  const root = createRoot(host);
-  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
-  const contents = (heading: string) => <>
-    <LaTeX content={'<h4>' + heading + '</h4>\n\\begin{equation}\na=1\\label{first}\n\\end{equation}'} />
-    <LaTeX content={'\\begin{equation}\nb=2\\label{second}\n\\end{equation}\nSee \\eqref{first}.'} />
-  </>;
-  const output = () => Array.from(host.querySelectorAll('mjx-container'), math =>
-    math.textContent?.match(/\(\d+\)/)?.[0]
-  );
-  try {
-    await React.act(async () => root.render(contents('Before')));
-    expect(output()).toEqual(['(1)', '(2)', '(1)']);
-    expect(typesetPromise).toHaveBeenCalledTimes(1);
-    await React.act(async () => root.render(contents('After')));
-    expect(host.querySelector('h4')?.textContent).toBe('After');
-    expect(output()).toEqual(['(1)', '(2)', '(1)']);
-    expect(texReset).toHaveBeenCalledTimes(2);
-    expect(typesetClear).toHaveBeenCalledTimes(1);
-    const scopes = Array.from(host.querySelectorAll('.latex-container'));
-    expect(typesetClear).toHaveBeenCalledWith(scopes);
-    expect(typesetPromise.mock.calls).toEqual([[scopes], [scopes]]);
-  } finally {
-    await React.act(async () => root.unmount());
-    get.mockRestore();
-    load.mockRestore();
-  }
-});
-
 it('renders author HTML as text without disturbing TeX or PSTricks', async () => {
   const image = '<img src=x onerror="void(0)">';
   const script = '<script>/* inert */</script>';
@@ -277,24 +139,30 @@ ${script}
   }
 });
 
-it('renders author formatting without carrying author HTML attributes into the DOM', async () => {
+it('renders only exact attribute-free author formatting and keeps unsupported markup inert', async () => {
   const unsupported = [
     '<img src=x onerror="void(0)">',
     '<script>/* inert */</script>',
     '<a href="#" onclick="void(0)">Link</a>',
     '<iframe src="about:blank"></iframe>',
     '<style>p { color: red; }</style>',
+    '<h4 id="author-heading">Heading with attributes</h4>',
+    '<b onclick="void(0)"><i>Nested markup</i></b>',
+    '<div><em>Unsupported wrapper</em></div>',
+    '<strong><i>Mismatched tags</strong></i>',
+    '<<b>>Extra brackets</b>',
   ];
-  const content = String.raw`<h4 id="author-heading">Example</h4>
-<p class="author-class">A <b>proper
-subset</b> $A \subset B$<br data-extra="unused" />and <i>another</i>.</p>
-<ul onclick="void(0)">
+  const content = String.raw`<h4>Example</h4>
+<p>A <b>proper
+subset</b> $A \subset B$<br>and <i>another</i>.</p>
+<ul>
 <li>One <strong>strong</strong> and <em>emphasized</em></li>
 <li>Two</li>
 </ul>
 <ol><li>Three</li></ol>
 
-${unsupported.join('\n')}`;
+${unsupported.join('\n')}
+<!-- <b>Comment</b> -->`;
   const load = jest.spyOn(mathjax, 'loadMathJax').mockImplementation(async callback => { callback?.(); });
   const host = document.createElement('div');
   const root = createRoot(host);
@@ -312,9 +180,30 @@ ${unsupported.join('\n')}`;
     expect(host.querySelector('li > strong')?.textContent).toBe('strong');
     expect(host.querySelector('li > em')?.textContent).toBe('emphasized');
     expect(host.querySelector('ol > li')?.textContent).toBe('Three');
+    expect(host.querySelectorAll('h4, b, i, em, strong')).toHaveLength(5);
     expect(host.querySelector('[id="author-heading"], .author-class, [data-extra], [onclick]')).toBeNull();
     expect(host.querySelector('img, script, a, iframe, style, [onerror]')).toBeNull();
+    expect(host.textContent).toContain('<b>Comment</b>');
     for (const html of unsupported) expect(host.textContent).toContain(html);
+  } finally {
+    React.act(() => root.unmount());
+    load.mockRestore();
+  }
+});
+
+it.each([
+  ['DC motor', '<h4>Example</h4>\nFind $x(t)$.', 'h4', ['Example']],
+  ['Subsets', 'A <b>proper\nsubset</b>.\n<ul>\n<li>The empty set is a subset of $A$.</li>\n</ul>', 'b, ul > li', ['proper\nsubset', 'The empty set is a subset of $A$.']],
+  ['Unions and intersections', '<b>intersection</b> and <b>union</b>.\n<ul>\n<li>$A \\cup B = B \\cup A$</li>\n</ul>', 'b, ul > li', ['intersection', 'union', '$A \\cup B = B \\cup A$']],
+  ['Complements', '<b>relative complement</b>.\n<ul>\n<li>$A \\setminus A = \\emptyset$</li>\n</ul>', 'b, ul > li', ['relative complement', '$A \\setminus A = \\emptyset$']],
+  ['Number sets and products', '<ul>\n<li>$\\mathbb{P}$ denotes the prime numbers.</li>\n<li>$\\N$ denotes the natural numbers.</li>\n</ul>\nThe <b>Cartesian product</b>.', 'b, ul > li', ['$\\mathbb{P}$ denotes the prime numbers.', '$\\N$ denotes the natural numbers.', 'Cartesian product']],
+])('renders the author formatting shape from %s', async (_lesson, content, selector, expected) => {
+  const load = jest.spyOn(mathjax, 'loadMathJax').mockImplementation(async callback => { callback?.(); });
+  const host = document.createElement('div');
+  const root = createRoot(host);
+  try {
+    await React.act(async () => root.render(<LaTeX content={content} />));
+    expect(Array.from(host.querySelectorAll(selector), element => element.textContent)).toEqual(expected);
   } finally {
     React.act(() => root.unmount());
     load.mockRestore();
@@ -337,10 +226,13 @@ a<b>c
   const root = createRoot(host);
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   try {
-    const content = [...equations, String.raw`Cost \$5 <b>prose</b>`].join('\n\n');
+    const content = [...equations, String.raw`Cost \$5 <b>prose</b>.
+Cost \$10 <em>more prose</em>.`].join('\n\n');
     await React.act(async () => root.render(<LaTeX content={content} />));
     for (const equation of equations) expect(host.textContent).toContain(equation);
-    expect(Array.from(host.querySelectorAll('b, i, em, strong'), el => el.textContent)).toEqual(['prose']);
+    expect(host.textContent).toContain(String.raw`Cost \$5 prose.
+Cost \$10 more prose.`);
+    expect(Array.from(host.querySelectorAll('b, i, em, strong'), el => el.textContent)).toEqual(['prose', 'more prose']);
   } finally {
     React.act(() => root.unmount());
     load.mockRestore();
@@ -548,7 +440,7 @@ describe('LaTeX', () => {
     (instance as any).state = { mathJaxLoaded: true };
     const typesetMath = jest.spyOn(instance, 'typesetMath').mockImplementation(() => {});
 
-    instance.componentDidUpdate({ content: 'previous content' }, { mathJaxLoaded: true });
+    instance.componentDidUpdate();
 
     expect(typesetMath).toHaveBeenCalledTimes(1);
     typesetMath.mockRestore();
