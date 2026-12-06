@@ -3,6 +3,14 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [4.6.2](https://github.com/Mathapedia/LaTeX2JS/compare/latex2html5@4.5.3...latex2html5@4.6.2) (2026-12-06)
+
+**Note:** Version bump only for package latex2html5
+
+
+
+
+
 ## [4.6.1](https://github.com/Mathapedia/LaTeX2JS/compare/latex2html5@4.5.3...latex2html5@4.6.1) (2026-12-06)
 
 **Note:** Version bump only for package latex2html5
