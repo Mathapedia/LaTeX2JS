@@ -46,6 +46,7 @@
     "@latex2js/macros": "workspace:^",
     "@latex2js/pstricks": "workspace:^",
     "@latex2js/utils": "workspace:^",
+    "html-react-parser": "^5.2.17",
     "latex2js": "workspace:^",
     "mathjaxjs": "workspace:^",
     "mathjaxjs-react": "workspace:^",

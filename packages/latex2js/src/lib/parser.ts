@@ -238,6 +238,7 @@ class Parser {
   diagnostics: Diagnostic[];
   dialect: 'pstricks' | 'latex2js';
   readonly escapeHtml: boolean;
+  readonly allowAuthorFormatting: boolean;
   counters: Counters;
   /** Style defaults declared by \psset, kept apart from `settings`. */
   style: { [key: string]: any };
@@ -256,6 +257,7 @@ class Parser {
     this.PSTricks = LaTeX2JS.PSTricks;
     this.Headers = LaTeX2JS.Headers;
     this.escapeHtml = LaTeX2JS.escapeHtml;
+    this.allowAuthorFormatting = LaTeX2JS.allowAuthorFormatting;
     this.objects = [];
     this.environment = null;
     this.settings = this.PSTricks.Functions.psset.call(this, [
@@ -654,6 +656,7 @@ class Parser {
     let para: string[] = [];
     let mathEnv: string[] | null = null;
     let mathEnvName = '';
+    let authorBlock: string | undefined;
 
     const flush = (): void => {
       if (!para.length) return;
@@ -662,6 +665,11 @@ class Parser {
     };
 
     for (const line of lines) {
+      if (this.allowAuthorFormatting && authorBlock && !isBlock(line)) {
+        out.push(line);
+        if (line.includes('</' + authorBlock + '>')) authorBlock = undefined;
+        continue;
+      }
       if (mathEnv) {
         // Blank lines cannot occur inside a TeX math environment; dropping
         // them keeps the source contiguous for MathJax.
@@ -688,6 +696,10 @@ class Parser {
       if (isBlock(line)) {
         flush();
         out.push(line);
+        if (this.allowAuthorFormatting) {
+          const tag = line.match(/^\s*<(p|li|h[1-6])>/)?.[1];
+          authorBlock = tag && !line.includes('</' + tag + '>') ? tag : undefined;
+        }
         continue;
       }
       para.push(line);
@@ -1081,8 +1093,29 @@ class Parser {
       : text;
   }
 
+  escapeProse(text: string): string {
+    if (!this.escapeHtml || !this.allowAuthorFormatting || this.environment.type !== 'math') {
+      return this.escapeText(text);
+    }
+
+    const formatting = /^(?:ul|ol|li|em|i|strong|b|h[1-6]|p|br)$/;
+    const tags = /<(\/?)([a-z][\w:-]*)(?=[\s/>])(?:[^<>"']|"[^"]*"|'[^']*')*>/gi;
+    let result = '';
+    let end = 0;
+    for (const match of text.matchAll(tags)) {
+      const start = match.index!;
+      const name = match[2].toLowerCase();
+      result += this.escapeText(text.slice(end, start));
+      result += formatting.test(name)
+        ? name === 'br' ? (match[1] ? this.escapeText(match[0]) : '<br/>') : '<' + match[1] + name + '>'
+        : this.escapeText(match[0]);
+      end = start + match[0].length;
+    }
+    return result + this.escapeText(text.slice(end));
+  }
+
   parseTextTransforms(line: string): string {
-    var contents = this.escapeText(line);
+    var contents = this.escapeProse(line);
     Object.entries(this.Text.Expressions).forEach(([k, exp]: [string, any]) => {
       contents = this.parseTextExpression(line, exp, k, contents);
     });

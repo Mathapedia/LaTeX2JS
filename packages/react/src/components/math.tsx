@@ -1,4 +1,5 @@
 import React from 'react';
+import parse from 'html-react-parser';
 
 interface MathProps {
   lines: string[];
@@ -11,8 +12,5 @@ interface MathProps {
  * taking the text with it.
  */
 export default ({ lines }: MathProps) => (
-  <div
-    className="math"
-    dangerouslySetInnerHTML={{ __html: lines.join('\n') }}
-  />
+  <div className="math">{parse(lines.join('\n'))}</div>
 );

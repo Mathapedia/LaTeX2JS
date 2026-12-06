@@ -68,6 +68,7 @@ export class LaTeX extends Component<LaTeXProps, LaTeXState> {
     if (this.parsedContent !== this.props.content) {
       const latex = new LaTeX2HTML5();
       latex.escapeHtml = true;
+      latex.allowAuthorFormatting = true;
       this.parsed = latex.parse(this.props.content);
       this.parsedContent = this.props.content;
 

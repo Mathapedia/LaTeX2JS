@@ -81,6 +81,50 @@ ${script}
   }
 });
 
+it('renders author formatting without carrying author HTML attributes into the DOM', async () => {
+  const unsupported = [
+    '<img src=x onerror="void(0)">',
+    '<script>/* inert */</script>',
+    '<a href="#" onclick="void(0)">Link</a>',
+    '<iframe src="about:blank"></iframe>',
+    '<style>p { color: red; }</style>',
+  ];
+  const content = String.raw`<h4 id="author-heading">Example</h4>
+<p class="author-class">A <b>proper
+subset</b> $A \subset B$<br data-extra="unused" />and <i>another</i>.</p>
+<ul onclick="void(0)">
+<li>One <strong>strong</strong> and <em>emphasized</em></li>
+<li>Two</li>
+</ul>
+<ol><li>Three</li></ol>
+
+${unsupported.join('\n')}`;
+  const load = jest.spyOn(mathjax, 'loadMathJax').mockImplementation(async callback => { callback?.(); });
+  const host = document.createElement('div');
+  const root = createRoot(host);
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  try {
+    await React.act(async () => root.render(<LaTeX content={content} />));
+    expect(host.querySelector('h4')?.textContent).toBe('Example');
+    expect(host.querySelector('p > b')?.textContent).toMatch(/^proper\s+subset$/);
+    expect(host.querySelector('p > b')?.parentElement?.textContent).toContain('$A \\subset B$');
+    expect(host.querySelector('p > br')).not.toBeNull();
+    expect(host.querySelector('p > i')?.textContent).toBe('another');
+    expect(Array.from(host.querySelectorAll('ul > li'), li => li.textContent)).toEqual([
+      'One strong and emphasized', 'Two',
+    ]);
+    expect(host.querySelector('li > strong')?.textContent).toBe('strong');
+    expect(host.querySelector('li > em')?.textContent).toBe('emphasized');
+    expect(host.querySelector('ol > li')?.textContent).toBe('Three');
+    expect(host.querySelector('[id="author-heading"], .author-class, [data-extra], [onclick]')).toBeNull();
+    expect(host.querySelector('img, script, a, iframe, style, [onerror]')).toBeNull();
+    for (const html of unsupported) expect(host.textContent).toContain(html);
+  } finally {
+    React.act(() => root.unmount());
+    load.mockRestore();
+  }
+});
+
 describe('TeX block URLs', () => {
   it.each([
     ['trims whitespace around URL arguments', String.raw`\href{

@@ -4764,6 +4764,7 @@ var LaTeX2HTML5 = (() => {
       this.PSTricks = LaTeX2JS.PSTricks;
       this.Headers = LaTeX2JS.Headers;
       this.escapeHtml = LaTeX2JS.escapeHtml;
+      this.allowAuthorFormatting = LaTeX2JS.allowAuthorFormatting;
       this.objects = [];
       this.environment = null;
       this.settings = this.PSTricks.Functions.psset.call(this, [
@@ -5089,12 +5090,18 @@ var LaTeX2HTML5 = (() => {
       let para = [];
       let mathEnv = null;
       let mathEnvName = "";
+      let authorBlock;
       const flush = () => {
         if (!para.length) return;
         out.push('<p class="para">' + para.join("\n") + "</p>");
         para = [];
       };
       for (const line of lines) {
+        if (this.allowAuthorFormatting && authorBlock && !isBlock(line)) {
+          out.push(line);
+          if (line.includes("</" + authorBlock + ">")) authorBlock = void 0;
+          continue;
+        }
         if (mathEnv) {
           if (line !== "<br>") mathEnv.push(line);
           if (line.includes("\\end{" + mathEnvName + "}")) {
@@ -5117,6 +5124,10 @@ var LaTeX2HTML5 = (() => {
         if (isBlock(line)) {
           flush();
           out.push(line);
+          if (this.allowAuthorFormatting) {
+            const tag = line.match(/^\s*<(p|li|h[1-6])>/)?.[1];
+            authorBlock = tag && !line.includes("</" + tag + ">") ? tag : void 0;
+          }
           continue;
         }
         para.push(line);
@@ -5422,8 +5433,25 @@ var LaTeX2HTML5 = (() => {
     escapeText(text) {
       return this.escapeHtml ? text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;") : text;
     }
+    escapeProse(text) {
+      if (!this.escapeHtml || !this.allowAuthorFormatting || this.environment.type !== "math") {
+        return this.escapeText(text);
+      }
+      const formatting = /^(?:ul|ol|li|em|i|strong|b|h[1-6]|p|br)$/;
+      const tags = /<(\/?)([a-z][\w:-]*)(?=[\s/>])(?:[^<>"']|"[^"]*"|'[^']*')*>/gi;
+      let result = "";
+      let end = 0;
+      for (const match of text.matchAll(tags)) {
+        const start = match.index;
+        const name = match[2].toLowerCase();
+        result += this.escapeText(text.slice(end, start));
+        result += formatting.test(name) ? name === "br" ? match[1] ? this.escapeText(match[0]) : "<br/>" : "<" + match[1] + name + ">" : this.escapeText(match[0]);
+        end = start + match[0].length;
+      }
+      return result + this.escapeText(text.slice(end));
+    }
     parseTextTransforms(line) {
-      var contents = this.escapeText(line);
+      var contents = this.escapeProse(line);
       Object.entries(this.Text.Expressions).forEach(([k, exp]) => {
         contents = this.parseTextExpression(line, exp, k, contents);
       });
@@ -5457,6 +5485,7 @@ var LaTeX2HTML5 = (() => {
        */
       this.dialect = "pstricks";
       this.escapeHtml = false;
+      this.allowAuthorFormatting = false;
       this.Text = Text;
       this.Headers = Headers;
       this.Environments = Environments;
