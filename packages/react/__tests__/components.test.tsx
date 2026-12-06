@@ -62,6 +62,44 @@ it('updates an equation before bold text after MathJax replaces its text node', 
   }
 });
 
+it('keeps unchanged equations mounted and clears replaced equations from MathJax', async () => {
+  const load = jest.spyOn(mathjax, 'loadMathJax').mockImplementation(async callback => { callback?.(); });
+  const typesetPromise = async ([scope]: HTMLElement[]) => {
+    const walker = document.createTreeWalker(scope, NodeFilter.SHOW_TEXT);
+    const equations: Text[] = [];
+    let node: Node | null;
+    while ((node = walker.nextNode())) {
+      if (/^\$.+\$$/.test(node.textContent ?? '')) equations.push(node as Text);
+    }
+    for (const text of equations) {
+      const output = document.createElement('mjx-container');
+      output.textContent = text.data.slice(1, -1);
+      text.replaceWith(output);
+    }
+  };
+  const typesetClear = jest.fn();
+  const get = jest.spyOn(mathjax, 'getMathJax').mockReturnValue({ typesetPromise, typesetClear });
+  const host = document.createElement('div');
+  const root = createRoot(host);
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  try {
+    await React.act(async () => root.render(<LaTeX content={'<h4>Before</h4>\n$x=1$<b>result</b>'} />));
+    const original = host.querySelector('mjx-container')!;
+    expect(original.textContent).toBe('x=1');
+    await React.act(async () => root.render(<LaTeX content={'<h4>After</h4>\n$x=1$<b>result</b>'} />));
+    expect(host.querySelector('mjx-container')).toBe(original);
+    expect(typesetClear).not.toHaveBeenCalled();
+    const scope = original.parentElement;
+    await React.act(async () => root.render(<LaTeX content={'<h4>After</h4>\n$x=2$<b>result</b>'} />));
+    expect(typesetClear).toHaveBeenCalledWith([scope]);
+    expect(host.querySelector('mjx-container')?.textContent).toBe('x=2');
+  } finally {
+    React.act(() => root.unmount());
+    get.mockRestore();
+    load.mockRestore();
+  }
+});
+
 it('renders author HTML as text without disturbing TeX or PSTricks', async () => {
   const image = '<img src=x onerror="void(0)">';
   const script = '<script>/* inert */</script>';
@@ -209,6 +247,51 @@ it('renders PSTricks plot labels with literal formatting-tag spellings', async (
   }
 });
 
+it('keeps a multiline matrix in the same MathJax text node as its outer delimiters', async () => {
+  const equation = String.raw`\[
+\begin{matrix}
+1 & 2 \\
+3 & 4
+\end{matrix}
+\]`;
+  const load = jest.spyOn(mathjax, 'loadMathJax').mockImplementation(async callback => { callback?.(); });
+  const host = document.createElement('div');
+  const root = createRoot(host);
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  try {
+    await React.act(async () => root.render(<LaTeX content={equation} />));
+    const walker = document.createTreeWalker(host, NodeFilter.SHOW_TEXT);
+    let text: Node | null;
+    const nodes = [];
+    while ((text = walker.nextNode())) nodes.push(text.textContent);
+    expect(nodes.some(node => node?.includes(equation))).toBe(true);
+  } finally {
+    React.act(() => root.unmount());
+    load.mockRestore();
+  }
+});
+
+it('does not let a price or a URL dollar sign suppress prose formatting', async () => {
+  const content = String.raw`Cost $5 <b>each</b>.
+\href{https://example.com/?price=$5}{Price} <em>today</em>.
+$x<b>y$ <strong>after math</strong>.`;
+  const load = jest.spyOn(mathjax, 'loadMathJax').mockImplementation(async callback => { callback?.(); });
+  const host = document.createElement('div');
+  const root = createRoot(host);
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  try {
+    await React.act(async () => root.render(<LaTeX content={content} />));
+    expect(host.querySelector('b')?.textContent).toBe('each');
+    expect(host.querySelector('a')?.getAttribute('href')).toBe('https://example.com/?price=$5');
+    expect(host.querySelector('em')?.textContent).toBe('today');
+    expect(host.querySelector('strong')?.textContent).toBe('after math');
+    expect(host.textContent).toContain('$x<b>y$');
+  } finally {
+    React.act(() => root.unmount());
+    load.mockRestore();
+  }
+});
+
 describe('TeX block URLs', () => {
   it.each([
     ['trims whitespace around URL arguments', String.raw`\href{
@@ -292,7 +375,9 @@ describe('math', () => {
       React.createElement(math, { lines: ['<p>$x$</p>'] })
     );
     expect(html).toMatch(/^<div/);
-    expect(html).toContain('<p>$x$</p>');
+    const host = document.createElement('div');
+    host.innerHTML = html;
+    expect(host.querySelector('.math > p')?.textContent).toBe('$x$');
   });
 });
 

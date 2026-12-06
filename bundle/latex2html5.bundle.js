@@ -4687,6 +4687,18 @@ var LaTeX2HTML5 = (() => {
   var PSSET_NON_STYLE = /* @__PURE__ */ new Set(["unit", "runit", "xunit", "yunit", "dialect"]);
   var DEFINECOLOR_RE = /\\definecolor\s*\{([^}]*)\}\s*\{([^}]*)\}\s*\{([^}]*)\}/;
   var MATH_ENVIRONMENT = /\\begin\{((?:align|alignat|aligned|alignedat|array|cases|equation|eqnarray|gather|gathered|matrix|[bBpPvV]matrix|multline|smallmatrix|split)\*?)\}/;
+  var TEXT_TOKENS = /<(\/?)([a-zA-Z][\w:-]*)(?=[\s/>])(?:[^<>"']|"[^"]*"|'[^']*')*>|\\(?:href\{[^}]*\}(?=\{)|begin\{[\w*]+\}|end\{[\w*]+\}|.)|\$\$?/g;
+  function mathCloser(token, remaining) {
+    if (token === "$") {
+      const next = remaining.find((match) => match[0] === "$" || match[0] === "$$");
+      return next?.[0] === "$" ? "$" : void 0;
+    }
+    if (token === "$$") return "$$";
+    if (token === "\\(") return "\\)";
+    if (token === "\\[") return "\\]";
+    const environment = token.match(MATH_ENVIRONMENT)?.[1];
+    return environment ? "\\end{" + environment + "}" : void 0;
+  }
   function pssetStyle(declared) {
     const style = {};
     for (const [key, value] of Object.entries(declared || {})) {
@@ -5090,7 +5102,7 @@ var LaTeX2HTML5 = (() => {
       const out = [];
       let para = [];
       let mathEnv = null;
-      let mathEnvName = "";
+      let mathEnd;
       let authorBlock;
       const flush = () => {
         if (!para.length) return;
@@ -5098,24 +5110,30 @@ var LaTeX2HTML5 = (() => {
         para = [];
       };
       for (const line of lines) {
-        if (this.allowAuthorFormatting && authorBlock && !isBlock(line)) {
-          out.push(line);
-          if (line.includes("</" + authorBlock + ">")) authorBlock = void 0;
-          continue;
+        const wasInMath = !!mathEnd;
+        const matches = [...line.matchAll(TEXT_TOKENS)];
+        for (const [index, match] of matches.entries()) {
+          if (mathEnd) {
+            if (match[0] === mathEnd) mathEnd = void 0;
+          } else {
+            mathEnd = mathCloser(match[0], matches.slice(index + 1));
+          }
         }
-        if (mathEnv) {
+        if (wasInMath || mathEnd) {
+          if (!mathEnv) {
+            flush();
+            mathEnv = [];
+          }
           if (line !== "<br>") mathEnv.push(line);
-          if (line.includes("\\end{" + mathEnvName + "}")) {
+          if (!mathEnd) {
             out.push(mathEnv.join("\n"));
             mathEnv = null;
           }
           continue;
         }
-        const begin = line.match(MATH_ENVIRONMENT);
-        if (begin && !line.includes("\\end{" + begin[1] + "}")) {
-          flush();
-          mathEnvName = begin[1];
-          mathEnv = [line];
+        if (this.allowAuthorFormatting && authorBlock && !isBlock(line)) {
+          out.push(line);
+          if (line.includes("</" + authorBlock + ">")) authorBlock = void 0;
           continue;
         }
         if (line === "<br>") {
@@ -5439,10 +5457,10 @@ var LaTeX2HTML5 = (() => {
         return this.escapeText(text);
       }
       const formatting = /^(?:ul|ol|li|em|i|strong|b|h[1-6]|p|br)$/;
-      const tokens = /<(\/?)([a-zA-Z][\w:-]*)(?=[\s/>])(?:[^<>"']|"[^"]*"|'[^']*')*>|\\(?:begin\{[\w*]+\}|end\{[\w*]+\}|.)|\$\$?/g;
       let result = "";
       let end = 0;
-      for (const match of text.matchAll(tokens)) {
+      const matches = [...text.matchAll(TEXT_TOKENS)];
+      for (const [index, match] of matches.entries()) {
         const start = match.index;
         const token = match[0];
         const name = match[2]?.toLowerCase();
@@ -5453,11 +5471,7 @@ var LaTeX2HTML5 = (() => {
         } else if (name && formatting.test(name)) {
           result += name === "br" ? match[1] ? this.escapeText(token) : "<br/>" : "<" + match[1] + name + ">";
         } else {
-          const environment = token.match(MATH_ENVIRONMENT)?.[1];
-          if (environment) this.mathEnd = "\\end{" + environment + "}";
-          else if (token === "$" || token === "$$") this.mathEnd = token;
-          else if (token === "\\(") this.mathEnd = "\\)";
-          else if (token === "\\[") this.mathEnd = "\\]";
+          this.mathEnd = mathCloser(token, matches.slice(index + 1));
           result += this.escapeText(token);
         }
         end = start + token.length;

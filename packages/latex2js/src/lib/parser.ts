@@ -70,6 +70,19 @@ const PSSET_NON_STYLE = new Set(['unit', 'runit', 'xunit', 'yunit', 'dialect']);
  */
 const DEFINECOLOR_RE = /\\definecolor\s*\{([^}]*)\}\s*\{([^}]*)\}\s*\{([^}]*)\}/;
 const MATH_ENVIRONMENT = /\\begin\{((?:align|alignat|aligned|alignedat|array|cases|equation|eqnarray|gather|gathered|matrix|[bBpPvV]matrix|multline|smallmatrix|split)\*?)\}/;
+const TEXT_TOKENS = /<(\/?)([a-zA-Z][\w:-]*)(?=[\s/>])(?:[^<>"']|"[^"]*"|'[^']*')*>|\\(?:href\{[^}]*\}(?=\{)|begin\{[\w*]+\}|end\{[\w*]+\}|.)|\$\$?/g;
+
+function mathCloser(token: string, remaining: RegExpMatchArray[]): string | undefined {
+  if (token === '$') {
+    const next = remaining.find(match => match[0] === '$' || match[0] === '$$');
+    return next?.[0] === '$' ? '$' : undefined;
+  }
+  if (token === '$$') return '$$';
+  if (token === '\\(') return '\\)';
+  if (token === '\\[') return '\\]';
+  const environment = token.match(MATH_ENVIRONMENT)?.[1];
+  return environment ? '\\end{' + environment + '}' : undefined;
+}
 
 /**
  * The style defaults out of a parsed `\psset`.
@@ -657,7 +670,7 @@ class Parser {
     const out: string[] = [];
     let para: string[] = [];
     let mathEnv: string[] | null = null;
-    let mathEnvName = '';
+    let mathEnd: string | undefined;
     let authorBlock: string | undefined;
 
     const flush = (): void => {
@@ -667,26 +680,30 @@ class Parser {
     };
 
     for (const line of lines) {
-      if (this.allowAuthorFormatting && authorBlock && !isBlock(line)) {
-        out.push(line);
-        if (line.includes('</' + authorBlock + '>')) authorBlock = undefined;
-        continue;
+      const wasInMath = !!mathEnd;
+      const matches = [...line.matchAll(TEXT_TOKENS)];
+      for (const [index, match] of matches.entries()) {
+        if (mathEnd) {
+          if (match[0] === mathEnd) mathEnd = undefined;
+        } else {
+          mathEnd = mathCloser(match[0], matches.slice(index + 1));
+        }
       }
-      if (mathEnv) {
-        // Blank lines cannot occur inside a TeX math environment; dropping
-        // them keeps the source contiguous for MathJax.
+      if (wasInMath || mathEnd) {
+        if (!mathEnv) {
+          flush();
+          mathEnv = [];
+        }
         if (line !== '<br>') mathEnv.push(line);
-        if (line.includes('\\end{' + mathEnvName + '}')) {
+        if (!mathEnd) {
           out.push(mathEnv.join('\n'));
           mathEnv = null;
         }
         continue;
       }
-      const begin = line.match(MATH_ENVIRONMENT);
-      if (begin && !line.includes('\\end{' + begin[1] + '}')) {
-        flush();
-        mathEnvName = begin[1];
-        mathEnv = [line];
+      if (this.allowAuthorFormatting && authorBlock && !isBlock(line)) {
+        out.push(line);
+        if (line.includes('</' + authorBlock + '>')) authorBlock = undefined;
         continue;
       }
       // Any run of these ends the paragraph, and a run is one break however
@@ -1101,10 +1118,10 @@ class Parser {
     }
 
     const formatting = /^(?:ul|ol|li|em|i|strong|b|h[1-6]|p|br)$/;
-    const tokens = /<(\/?)([a-zA-Z][\w:-]*)(?=[\s/>])(?:[^<>"']|"[^"]*"|'[^']*')*>|\\(?:begin\{[\w*]+\}|end\{[\w*]+\}|.)|\$\$?/g;
     let result = '';
     let end = 0;
-    for (const match of text.matchAll(tokens)) {
+    const matches = [...text.matchAll(TEXT_TOKENS)];
+    for (const [index, match] of matches.entries()) {
       const start = match.index!;
       const token = match[0];
       const name = match[2]?.toLowerCase();
@@ -1115,11 +1132,7 @@ class Parser {
       } else if (name && formatting.test(name)) {
         result += name === 'br' ? (match[1] ? this.escapeText(token) : '<br/>') : '<' + match[1] + name + '>';
       } else {
-        const environment = token.match(MATH_ENVIRONMENT)?.[1];
-        if (environment) this.mathEnd = '\\end{' + environment + '}';
-        else if (token === '$' || token === '$$') this.mathEnd = token;
-        else if (token === '\\(') this.mathEnd = '\\)';
-        else if (token === '\\[') this.mathEnd = '\\]';
+        this.mathEnd = mathCloser(token, matches.slice(index + 1));
         result += this.escapeText(token);
       }
       end = start + token.length;
