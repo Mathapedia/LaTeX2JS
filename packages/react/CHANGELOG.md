@@ -3,6 +3,23 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [4.5.2](https://github.com/Mathapedia/LaTeX2JS/compare/latex2react@4.4.4...latex2react@4.5.2) (2026-12-06)
+
+
+### Bug Fixes
+
+* keep multiline inline math with trailing equations ([#50](https://github.com/Mathapedia/LaTeX2JS/issues/50)) ([a7714ac](https://github.com/Mathapedia/LaTeX2JS/commit/a7714acb8406cd5d402ac96fe7c1010caa28c950))
+* **react:** render safe author formatting tags as elements ([#48](https://github.com/Mathapedia/LaTeX2JS/issues/48)) ([a26dd10](https://github.com/Mathapedia/LaTeX2JS/commit/a26dd10b975440ce82b1a27db52a5ef5c68b6155))
+
+
+### Features
+
+* **react:** export latex2js:Tex block definition and registry layer ([#46](https://github.com/Mathapedia/LaTeX2JS/issues/46)) ([49d3df2](https://github.com/Mathapedia/LaTeX2JS/commit/49d3df24534bfc55c2dd50c0610236dd7a28bf6b))
+
+
+
+
+
 ## [4.5.1](https://github.com/Mathapedia/LaTeX2JS/compare/latex2react@4.4.4...latex2react@4.5.1) (2026-12-06)
 
 
