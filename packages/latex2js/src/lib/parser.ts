@@ -69,6 +69,7 @@ const PSSET_NON_STYLE = new Set(['unit', 'runit', 'xunit', 'yunit', 'dialect']);
  * not as a node of its own, and anything not intercepted is rendered as text.
  */
 const DEFINECOLOR_RE = /\\definecolor\s*\{([^}]*)\}\s*\{([^}]*)\}\s*\{([^}]*)\}/;
+const MATH_ENVIRONMENT = /\\begin\{((?:align|alignat|aligned|alignedat|array|cases|equation|eqnarray|gather|gathered|matrix|[bBpPvV]matrix|multline|smallmatrix|split)\*?)\}/;
 
 /**
  * The style defaults out of a parsed `\psset`.
@@ -249,6 +250,7 @@ class Parser {
    * break.
    */
   pendingEol = false;
+  private mathEnd: string | undefined;
 
   constructor(LaTeX2JS: any) {
     this.Ignore = LaTeX2JS.Ignore;
@@ -351,6 +353,7 @@ class Parser {
     this.objects = [];
     this.environment = { type: 'math', lines: [] };
     this.pendingEol = false;
+    this.mathEnd = undefined;
     segments.forEach((seg) => this.walkSegment(seg));
     this.newEnvironment('math');
   }
@@ -651,7 +654,6 @@ class Parser {
     // elements breaks the begin/end into separate text nodes, and MathJax can
     // only match them within one node — the environment then renders as raw
     // source.
-    const mathEnvBegin = /\\begin\{(align\*?|alignat\*?|equation\*?|eqnarray\*?|gather\*?|multline\*?)\}/;
     const out: string[] = [];
     let para: string[] = [];
     let mathEnv: string[] | null = null;
@@ -680,7 +682,7 @@ class Parser {
         }
         continue;
       }
-      const begin = line.match(mathEnvBegin);
+      const begin = line.match(MATH_ENVIRONMENT);
       if (begin && !line.includes('\\end{' + begin[1] + '}')) {
         flush();
         mathEnvName = begin[1];
@@ -1099,17 +1101,28 @@ class Parser {
     }
 
     const formatting = /^(?:ul|ol|li|em|i|strong|b|h[1-6]|p|br)$/;
-    const tags = /<(\/?)([a-z][\w:-]*)(?=[\s/>])(?:[^<>"']|"[^"]*"|'[^']*')*>/gi;
+    const tokens = /<(\/?)([a-zA-Z][\w:-]*)(?=[\s/>])(?:[^<>"']|"[^"]*"|'[^']*')*>|\\(?:begin\{[\w*]+\}|end\{[\w*]+\}|.)|\$\$?/g;
     let result = '';
     let end = 0;
-    for (const match of text.matchAll(tags)) {
+    for (const match of text.matchAll(tokens)) {
       const start = match.index!;
-      const name = match[2].toLowerCase();
+      const token = match[0];
+      const name = match[2]?.toLowerCase();
       result += this.escapeText(text.slice(end, start));
-      result += formatting.test(name)
-        ? name === 'br' ? (match[1] ? this.escapeText(match[0]) : '<br/>') : '<' + match[1] + name + '>'
-        : this.escapeText(match[0]);
-      end = start + match[0].length;
+      if (this.mathEnd) {
+        if (token === this.mathEnd) this.mathEnd = undefined;
+        result += this.escapeText(token);
+      } else if (name && formatting.test(name)) {
+        result += name === 'br' ? (match[1] ? this.escapeText(token) : '<br/>') : '<' + match[1] + name + '>';
+      } else {
+        const environment = token.match(MATH_ENVIRONMENT)?.[1];
+        if (environment) this.mathEnd = '\\end{' + environment + '}';
+        else if (token === '$' || token === '$$') this.mathEnd = token;
+        else if (token === '\\(') this.mathEnd = '\\)';
+        else if (token === '\\[') this.mathEnd = '\\]';
+        result += this.escapeText(token);
+      }
+      end = start + token.length;
     }
     return result + this.escapeText(text.slice(end));
   }

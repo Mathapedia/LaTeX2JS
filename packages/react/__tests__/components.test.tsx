@@ -156,6 +156,32 @@ ${unsupported.join('\n')}`;
   }
 });
 
+it('preserves formatting-tag spellings literally inside TeX math', async () => {
+  const equations = [
+    '$a<b>c$',
+    '$$a<i>c$$',
+    String.raw`\(a<em>c\)`,
+    String.raw`\[a<strong>c\]`,
+    String.raw`\begin{align*}
+a<b>c
+\end{align*}`,
+    '$$\na<b>c\n$$',
+  ];
+  const load = jest.spyOn(mathjax, 'loadMathJax').mockImplementation(async callback => { callback?.(); });
+  const host = document.createElement('div');
+  const root = createRoot(host);
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  try {
+    const content = [...equations, String.raw`Cost \$5 <b>prose</b>`].join('\n\n');
+    await React.act(async () => root.render(<LaTeX content={content} />));
+    for (const equation of equations) expect(host.textContent).toContain(equation);
+    expect(Array.from(host.querySelectorAll('b, i, em, strong'), el => el.textContent)).toEqual(['prose']);
+  } finally {
+    React.act(() => root.unmount());
+    load.mockRestore();
+  }
+});
+
 describe('TeX block URLs', () => {
   it.each([
     ['trims whitespace around URL arguments', String.raw`\href{
