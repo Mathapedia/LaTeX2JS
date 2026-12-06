@@ -5,6 +5,8 @@ import { getMathJax } from 'mathjaxjs';
 interface MathProps {
   lines: string[];
   documentContent?: string;
+  registerMath?: (restore: () => void) => () => void;
+  hidden?: boolean;
   [key: string]: any;
 }
 
@@ -42,17 +44,22 @@ function appendMarkup(parent: Node, nodes: ReturnType<typeof parseDocument>['chi
   }
 }
 
-export default ({ lines, documentContent }: MathProps) => {
+export default ({ lines, documentContent, registerMath, hidden }: MathProps) => {
   const ref = React.useRef<HTMLDivElement>(null);
   const html = lines.join('\n');
   React.useLayoutEffect(() => {
     const node = ref.current;
     if (!node) return undefined;
-    node.replaceChildren();
-    appendMarkup(node, parseDocument(html).children, documentContent !== undefined);
+    const restore = () => {
+      node.replaceChildren();
+      if (hidden) node.textContent = html;
+      else appendMarkup(node, parseDocument(html).children, documentContent !== undefined);
+    };
+    if (registerMath) return registerMath(restore);
+    restore();
     return () => {
       getMathJax()?.typesetClear?.([node]);
     };
-  }, [html, documentContent]);
-  return <div className="math" ref={ref} />;
+  }, [html, documentContent, registerMath, hidden]);
+  return <div className={hidden ? 'latex-macros' : 'math'} style={hidden ? { display: 'none' } : undefined} ref={ref} />;
 };

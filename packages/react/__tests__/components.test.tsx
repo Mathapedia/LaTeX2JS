@@ -174,6 +174,59 @@ it('keeps labeled equation numbering stable after a heading edit', async () => {
   }
 });
 
+it('retypesets mounted blocks together in document order after a heading edit', async () => {
+  const load = jest.spyOn(mathjax, 'loadMathJax').mockImplementation(async callback => { callback?.(); });
+  const labels = new Map<string, number>();
+  const texReset = jest.fn(() => labels.clear());
+  const typesetClear = jest.fn();
+  const typesetPromise = jest.fn(async (scopes: HTMLElement[]) => {
+    for (const scope of scopes) {
+      const walker = document.createTreeWalker(scope, NodeFilter.SHOW_TEXT);
+      const inputs: Text[] = [];
+      let node: Node | null;
+      while ((node = walker.nextNode())) {
+        if (/\\(?:label|eqref)\{/.test(node.textContent ?? '')) inputs.push(node as Text);
+      }
+      for (const input of inputs) {
+        const output = document.createElement('mjx-container');
+        output.textContent = input.data.replace(/\\(label|eqref)\{([^}]+)\}/g, (_match, kind, key) => {
+          if (kind === 'label') labels.set(key, labels.size + 1);
+          return '(' + (labels.get(key) ?? '??') + ')';
+        });
+        input.replaceWith(output);
+      }
+    }
+  });
+  const get = jest.spyOn(mathjax, 'getMathJax').mockReturnValue({ typesetPromise, typesetClear, texReset });
+  const host = document.createElement('div');
+  const root = createRoot(host);
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  const contents = (heading: string) => <>
+    <LaTeX content={'<h4>' + heading + '</h4>\n\\begin{equation}\na=1\\label{first}\n\\end{equation}'} />
+    <LaTeX content={'\\begin{equation}\nb=2\\label{second}\n\\end{equation}\nSee \\eqref{first}.'} />
+  </>;
+  const output = () => Array.from(host.querySelectorAll('mjx-container'), math =>
+    math.textContent?.match(/\(\d+\)/)?.[0]
+  );
+  try {
+    await React.act(async () => root.render(contents('Before')));
+    expect(output()).toEqual(['(1)', '(2)', '(1)']);
+    expect(typesetPromise).toHaveBeenCalledTimes(1);
+    await React.act(async () => root.render(contents('After')));
+    expect(host.querySelector('h4')?.textContent).toBe('After');
+    expect(output()).toEqual(['(1)', '(2)', '(1)']);
+    expect(texReset).toHaveBeenCalledTimes(2);
+    expect(typesetClear).toHaveBeenCalledTimes(1);
+    const scopes = Array.from(host.querySelectorAll('.latex-container'));
+    expect(typesetClear).toHaveBeenCalledWith(scopes);
+    expect(typesetPromise.mock.calls).toEqual([[scopes], [scopes]]);
+  } finally {
+    await React.act(async () => root.unmount());
+    get.mockRestore();
+    load.mockRestore();
+  }
+});
+
 it('renders author HTML as text without disturbing TeX or PSTricks', async () => {
   const image = '<img src=x onerror="void(0)">';
   const script = '<script>/* inert */</script>';

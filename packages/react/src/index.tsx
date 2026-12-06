@@ -26,11 +26,57 @@ interface LaTeXState {
   mathJaxLoaded: boolean;
 }
 
+const mounted = new Map<HTMLElement, Set<() => void>>();
+const removed = new Set<HTMLElement>();
+const typeset = new Set<HTMLElement>();
+let scheduled = false;
+let running = false;
+
+function requestTypeset() {
+  if (scheduled) return;
+  scheduled = true;
+  if (!running) queueMicrotask(flushTypeset);
+}
+
+async function flushTypeset() {
+  scheduled = false;
+  running = true;
+  const containers = [...mounted.keys()].sort((a, b) =>
+    a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_PRECEDING ? 1 : -1
+  );
+  try {
+    const mathJax = getMathJax();
+    const stale = [...new Set([...typeset, ...removed])];
+    typeset.clear();
+    removed.clear();
+    if (stale.length) mathJax?.typesetClear?.(stale);
+    mathJax?.texReset?.();
+    for (const container of containers) {
+      mounted.get(container)?.forEach(restore => restore());
+    }
+    if (containers.length && mathJax?.typesetPromise) {
+      containers.forEach(container => typeset.add(container));
+      await mathJax.typesetPromise(containers);
+    }
+  } catch (err) {
+    console.error('MathJax typesetting failed:', err);
+  } finally {
+    running = false;
+    if (scheduled) queueMicrotask(flushTypeset);
+  }
+}
+
 export class LaTeX extends Component<LaTeXProps, LaTeXState> {
   private containerRef = React.createRef<HTMLDivElement>();
   private parsedContent: string | null = null;
   private parsed: any = null;
   private children: React.ReactElement[] = [];
+  private mathSources = new Set<() => void>();
+  private typesetContainer: HTMLDivElement | null = null;
+  private registerMath = (restore: () => void) => {
+    this.mathSources.add(restore);
+    return () => { this.mathSources.delete(restore); };
+  };
 
   constructor(props: LaTeXProps) {
     super(props);
@@ -52,14 +98,20 @@ export class LaTeX extends Component<LaTeXProps, LaTeXState> {
     }
   }
 
-  typesetMath = () => {
-    const mathJax = getMathJax();
-    if (mathJax && mathJax.typesetPromise && this.containerRef.current) {
-      mathJax.texReset?.();
-      mathJax.typesetPromise([this.containerRef.current]).catch((err: any) => {
-        console.error('MathJax typesetting failed:', err);
-      });
+  componentWillUnmount() {
+    if (this.typesetContainer) {
+      mounted.delete(this.typesetContainer);
+      removed.add(this.typesetContainer);
+      requestTypeset();
     }
+  }
+
+  typesetMath = () => {
+    const container = this.containerRef.current;
+    if (!container) return;
+    this.typesetContainer = container;
+    mounted.set(container, this.mathSources);
+    requestTypeset();
   };
 
   render() {
@@ -83,7 +135,7 @@ export class LaTeX extends Component<LaTeXProps, LaTeXState> {
             const Component = ELEMENTS[elementType];
             this.children.push(createElement(Component as any, {
               ...el,
-              ...(elementType === 'math' ? { documentContent: this.props.content } : {}),
+              ...(elementType === 'math' ? { documentContent: this.props.content, registerMath: this.registerMath } : {}),
               key: this.children.length
             }));
           }
@@ -96,7 +148,7 @@ export class LaTeX extends Component<LaTeXProps, LaTeXState> {
             the typeset container ahead of the content so MathJax's newcommand
             package defines them before any math that uses them — the same
             hidden-div approach the html5 and vue renderers use. */}
-        <div className="latex-macros" style={{ display: 'none' }}>{macroStr}</div>
+        {createElement(math, { lines: [macroStr], hidden: true, registerMath: this.registerMath })}
         {this.children}
       </div>
     );
