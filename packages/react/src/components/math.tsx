@@ -11,6 +11,7 @@ interface MathProps {
  * inside a `<span>` is invalid nesting that a browser silently hoists out,
  * taking the text with it.
  */
-export default ({ lines }: MathProps) => (
-  <div className="math">{parse(lines.join('\n'))}</div>
-);
+export default ({ lines }: MathProps) => {
+  const html = lines.join('\n');
+  return <div className="math" key={html}>{parse(html)}</div>;
+};

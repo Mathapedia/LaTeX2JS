@@ -31,6 +31,37 @@ it('renders the resolved content of a latex2js:Tex block and updates it', async 
   }
 });
 
+it('updates an equation before bold text after MathJax replaces its text node', async () => {
+  const load = jest.spyOn(mathjax, 'loadMathJax').mockImplementation(async callback => { callback?.(); });
+  const typesetPromise = async ([scope]: HTMLElement[]) => {
+    const walker = document.createTreeWalker(scope, NodeFilter.SHOW_TEXT);
+    let node: Node | null;
+    while ((node = walker.nextNode())) {
+      const equation = node.textContent?.match(/^\$(.+)\$$/)?.[1];
+      if (!equation) continue;
+      const output = document.createElement('mjx-container');
+      output.textContent = equation;
+      node.parentNode!.replaceChild(output, node);
+      break;
+    }
+  };
+  const get = jest.spyOn(mathjax, 'getMathJax').mockReturnValue({ typesetPromise });
+  const host = document.createElement('div');
+  const root = createRoot(host);
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  try {
+    await React.act(async () => root.render(<LaTeX content={'$x=1$<b>result</b>'} />));
+    expect(host.querySelector('mjx-container')?.textContent).toBe('x=1');
+    await React.act(async () => root.render(<LaTeX content={'$x=2$<b>result</b>'} />));
+    expect(host.querySelector('mjx-container')?.textContent).toBe('x=2');
+    expect(host.querySelector('b')?.textContent).toBe('result');
+  } finally {
+    React.act(() => root.unmount());
+    get.mockRestore();
+    load.mockRestore();
+  }
+});
+
 it('renders author HTML as text without disturbing TeX or PSTricks', async () => {
   const image = '<img src=x onerror="void(0)">';
   const script = '<script>/* inert */</script>';
