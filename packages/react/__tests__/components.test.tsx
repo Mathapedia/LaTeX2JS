@@ -182,6 +182,33 @@ a<b>c
   }
 });
 
+it('renders PSTricks plot labels with literal formatting-tag spellings', async () => {
+  const content = String.raw`\begin{pspicture}(0,0)(2,2)
+\rput(1,1){a<b>c</b> $a<i>c$}
+\end{pspicture}`;
+  const load = jest.spyOn(mathjax, 'loadMathJax').mockImplementation(async callback => { callback?.(); });
+  const raf = jest.spyOn(window, 'requestAnimationFrame').mockImplementation(callback => {
+    queueMicrotask(() => callback(0));
+    return 0;
+  });
+  const host = document.createElement('div');
+  document.body.appendChild(host);
+  const root = createRoot(host);
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  try {
+    await React.act(async () => root.render(<LaTeX content={content} />));
+    await new Promise(resolve => setTimeout(resolve, 0));
+    const label = host.querySelector('[data-rput-x]');
+    expect(label?.textContent).toBe('a<b>c</b> $a<i>c$');
+    expect(label?.querySelector('b, i')).toBeNull();
+  } finally {
+    React.act(() => root.unmount());
+    host.remove();
+    raf.mockRestore();
+    load.mockRestore();
+  }
+});
+
 describe('TeX block URLs', () => {
   it.each([
     ['trims whitespace around URL arguments', String.raw`\href{

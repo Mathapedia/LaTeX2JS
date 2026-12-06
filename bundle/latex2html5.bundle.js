@@ -5416,7 +5416,7 @@ var LaTeX2HTML5 = (() => {
           continue;
         }
         if (mathStart === -1) {
-          contents += this.parseTextTransforms(line.slice(textStart, i));
+          contents += this.parseTextTransforms(line.slice(textStart, i), false);
           mathStart = i;
         } else {
           contents += this.escapeText(line.slice(mathStart, i + 1));
@@ -5425,9 +5425,9 @@ var LaTeX2HTML5 = (() => {
         }
       }
       if (mathStart === -1) {
-        contents += this.parseTextTransforms(line.slice(textStart));
+        contents += this.parseTextTransforms(line.slice(textStart), false);
       } else {
-        contents += this.parseTextTransforms(line.slice(mathStart));
+        contents += this.parseTextTransforms(line.slice(mathStart), false);
       }
       return contents;
     }
@@ -5464,8 +5464,8 @@ var LaTeX2HTML5 = (() => {
       }
       return result + this.escapeText(text.slice(end));
     }
-    parseTextTransforms(line) {
-      var contents = this.escapeProse(line);
+    parseTextTransforms(line, prose = true) {
+      var contents = prose ? this.escapeProse(line) : this.escapeText(line);
       Object.entries(this.Text.Expressions).forEach(([k, exp]) => {
         contents = this.parseTextExpression(line, exp, k, contents);
       });

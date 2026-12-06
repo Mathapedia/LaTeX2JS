@@ -1071,7 +1071,7 @@ class Parser {
         continue;
       }
       if (mathStart === -1) {
-        contents += this.parseTextTransforms(line.slice(textStart, i));
+        contents += this.parseTextTransforms(line.slice(textStart, i), false);
         mathStart = i;
       } else {
         contents += this.escapeText(line.slice(mathStart, i + 1));
@@ -1081,9 +1081,9 @@ class Parser {
     }
 
     if (mathStart === -1) {
-      contents += this.parseTextTransforms(line.slice(textStart));
+      contents += this.parseTextTransforms(line.slice(textStart), false);
     } else {
-      contents += this.parseTextTransforms(line.slice(mathStart));
+      contents += this.parseTextTransforms(line.slice(mathStart), false);
     }
 
     return contents;
@@ -1127,8 +1127,8 @@ class Parser {
     return result + this.escapeText(text.slice(end));
   }
 
-  parseTextTransforms(line: string): string {
-    var contents = this.escapeProse(line);
+  parseTextTransforms(line: string, prose = true): string {
+    var contents = prose ? this.escapeProse(line) : this.escapeText(line);
     Object.entries(this.Text.Expressions).forEach(([k, exp]: [string, any]) => {
       contents = this.parseTextExpression(line, exp, k, contents);
     });
