@@ -70,11 +70,16 @@ const PSSET_NON_STYLE = new Set(['unit', 'runit', 'xunit', 'yunit', 'dialect']);
  */
 const DEFINECOLOR_RE = /\\definecolor\s*\{([^}]*)\}\s*\{([^}]*)\}\s*\{([^}]*)\}/;
 const MATH_ENVIRONMENT = /\\begin\{((?:align|alignat|aligned|alignedat|array|cases|equation|eqnarray|gather|gathered|matrix|[bBpPvV]matrix|multline|smallmatrix|split)\*?)\}/;
-const TEXT_TOKENS = /<(\/?)([a-zA-Z][\w:-]*)(?=[\s/>])(?:[^<>"']|"[^"]*"|'[^']*')*>|\\(?:href\{[^}]*\}(?=\{)|begin\{[\w*]+\}|end\{[\w*]+\}|.)|\$\$?/g;
+const TEXT_TOKENS = /<(\/?)([a-zA-Z][\w:-]*)(?=[\s/>])(?:[^<>"']|"[^"]*"|'[^']*')*>|\\(?:href\{[^}]*\}(?=\{)|begin\{[\w*]+\}|end\{[\w*]+\}|.)|\$\$?|[{}]/g;
 
 function mathCloser(token: string, remaining: RegExpMatchArray[]): string | undefined {
   if (token === '$') {
-    const next = remaining.find(match => match[0] === '$' || match[0] === '$$');
+    let depth = 0;
+    const next = remaining.find(([value]) => {
+      if (value === '{') depth++;
+      if (value === '}') depth--;
+      return depth === 0 && (value === '$' || value === '$$');
+    });
     return next?.[0] === '$' ? '$' : undefined;
   }
   if (token === '$$') return '$$';
@@ -264,6 +269,8 @@ class Parser {
    */
   pendingEol = false;
   private mathEnd: string | undefined;
+  private mathBraceDepth = 0;
+  private mathLines: string[] = [];
 
   constructor(LaTeX2JS: any) {
     this.Ignore = LaTeX2JS.Ignore;
@@ -367,6 +374,8 @@ class Parser {
     this.environment = { type: 'math', lines: [] };
     this.pendingEol = false;
     this.mathEnd = undefined;
+    this.mathBraceDepth = 0;
+    this.mathLines = [];
     segments.forEach((seg) => this.walkSegment(seg));
     this.newEnvironment('math');
   }
@@ -590,13 +599,18 @@ class Parser {
   pushBlankLine(inPspicture: boolean): void {
     if (inPspicture) return;
     if (this.inPspicture()) return;
-    this.environment.lines.push('<br>');
+    this.pushBlankTextLine();
+  }
+
+  private pushBlankTextLine(): void {
+    if (this.environment.type === 'math') this.mathLines.push('');
+    else this.environment.lines.push('<br>');
   }
 
   pushMathLine(text: string): void {
     if (this.isIgnored(text)) return;
     if (!text.trim().length) {
-      this.environment.lines.push('<br>');
+      this.pushBlankTextLine();
       return;
     }
     if (this.PSTricks.Expressions.psset.test(text)) {
@@ -607,8 +621,12 @@ class Parser {
       this.parseDefineColor(text);
       return;
     }
-    const processed = this.parseText(text);
-    if (processed.trim().length) this.environment.lines.push(processed);
+    if (this.environment.type === 'math') {
+      this.mathLines.push(text);
+    } else {
+      const processed = this.parseText(text);
+      if (processed.trim().length) this.environment.lines.push(processed);
+    }
   }
 
   /** Raw line inside a pspicture: no text/header transforms (they corrupt
@@ -671,6 +689,7 @@ class Parser {
     let para: string[] = [];
     let mathEnv: string[] | null = null;
     let mathEnd: string | undefined;
+    let mathDepth = 0;
     let authorBlock: string | undefined;
 
     const flush = (): void => {
@@ -679,17 +698,27 @@ class Parser {
       para = [];
     };
 
-    for (const line of lines) {
+    const tokenLines = lines.map(line => [...line.matchAll(TEXT_TOKENS)]);
+    for (const [lineIndex, line] of lines.entries()) {
       const wasInMath = !!mathEnd;
-      const matches = [...line.matchAll(TEXT_TOKENS)];
+      const wasInline = mathEnd === '$' || mathEnd === '\\)';
+      const matches = tokenLines[lineIndex];
       for (const [index, match] of matches.entries()) {
         if (mathEnd) {
-          if (match[0] === mathEnd) mathEnd = undefined;
+          if (match[0] === '{') mathDepth++;
+          if (match[0] === '}') mathDepth = Math.max(0, mathDepth - 1);
+          if (match[0] === mathEnd && mathDepth === 0) mathEnd = undefined;
         } else {
-          mathEnd = mathCloser(match[0], matches.slice(index + 1));
+          mathEnd = mathCloser(match[0], match[0] === '$'
+            ? this.remainingMathTokens(lines, tokenLines, lineIndex, index)
+            : []);
         }
       }
       if (wasInMath || mathEnd) {
+        if (!mathEnv && (wasInline || mathEnd === '$' || mathEnd === '\\)')) {
+          if (line !== '<br>') para.push(line);
+          continue;
+        }
         if (!mathEnv) {
           flush();
           mathEnv = [];
@@ -731,6 +760,19 @@ class Parser {
   }
 
   newEnvironment(type: string): void {
+    if (this.mathLines.length) {
+      const lines = this.mathLines;
+      const tokenLines = lines.map(line => [...line.matchAll(TEXT_TOKENS)]);
+      this.environment.lines = lines.map((line, index) => {
+        if (!line) return '<br>';
+        return this.parseText(line, tokenLines[index], tokenIndex =>
+          this.remainingMathTokens(lines, tokenLines, index, tokenIndex)
+        );
+      }).filter(line => line.trim().length);
+      this.mathLines = [];
+      this.mathEnd = undefined;
+      this.mathBraceDepth = 0;
+    }
     if (
       this.environment &&
       (this.environment.lines.length || this.environment.type !== 'math')
@@ -1067,8 +1109,12 @@ class Parser {
     return contents;
   }
 
-  parseText(line: string): string {
-    var contents = this.parseTextTransforms(line);
+  parseText(
+    line: string,
+    matches?: RegExpMatchArray[],
+    remaining?: (index: number) => RegExpMatchArray[]
+  ): string {
+    var contents = this.parseTextTransforms(line, true, matches, remaining);
 
     // HEADERS
     Object.entries(this.Headers.Expressions).forEach(([k, exp]: [string, any]) => {
@@ -1112,7 +1158,22 @@ class Parser {
       : text;
   }
 
-  escapeProse(text: string): string {
+  private remainingMathTokens(
+    lines: string[], tokenLines: RegExpMatchArray[][], lineIndex: number, tokenIndex: number
+  ): RegExpMatchArray[] {
+    const rest = tokenLines[lineIndex].slice(tokenIndex + 1);
+    for (let i = lineIndex + 1; i < lines.length && lines[i] && lines[i] !== '<br>'; i++) {
+      if (tokenLines[i].filter(([token]) => token === '$').length > 1) break;
+      rest.push(...tokenLines[i]);
+    }
+    return rest;
+  }
+
+  escapeProse(
+    text: string,
+    matches: RegExpMatchArray[] = [...text.matchAll(TEXT_TOKENS)],
+    remaining = (index: number) => matches.slice(index + 1)
+  ): string {
     if (!this.escapeHtml || !this.allowAuthorFormatting || this.environment.type !== 'math') {
       return this.escapeText(text);
     }
@@ -1120,19 +1181,20 @@ class Parser {
     const formatting = /^(?:ul|ol|li|em|i|strong|b|h[1-6]|p|br)$/;
     let result = '';
     let end = 0;
-    const matches = [...text.matchAll(TEXT_TOKENS)];
     for (const [index, match] of matches.entries()) {
       const start = match.index!;
       const token = match[0];
       const name = match[2]?.toLowerCase();
       result += this.escapeText(text.slice(end, start));
       if (this.mathEnd) {
-        if (token === this.mathEnd) this.mathEnd = undefined;
+        if (token === '{') this.mathBraceDepth++;
+        if (token === '}') this.mathBraceDepth = Math.max(0, this.mathBraceDepth - 1);
+        if (token === this.mathEnd && this.mathBraceDepth === 0) this.mathEnd = undefined;
         result += this.escapeText(token);
       } else if (name && formatting.test(name)) {
         result += name === 'br' ? (match[1] ? this.escapeText(token) : '<br/>') : '<' + match[1] + name + '>';
       } else {
-        this.mathEnd = mathCloser(token, matches.slice(index + 1));
+        this.mathEnd = mathCloser(token, token === '$' ? remaining(index) : []);
         result += this.escapeText(token);
       }
       end = start + token.length;
@@ -1140,8 +1202,10 @@ class Parser {
     return result + this.escapeText(text.slice(end));
   }
 
-  parseTextTransforms(line: string, prose = true): string {
-    var contents = prose ? this.escapeProse(line) : this.escapeText(line);
+  parseTextTransforms(
+    line: string, prose = true, matches?: RegExpMatchArray[], remaining?: (index: number) => RegExpMatchArray[]
+  ): string {
+    var contents = prose ? this.escapeProse(line, matches, remaining) : this.escapeText(line);
     Object.entries(this.Text.Expressions).forEach(([k, exp]: [string, any]) => {
       contents = this.parseTextExpression(line, exp, k, contents);
     });

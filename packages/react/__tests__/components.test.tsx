@@ -62,7 +62,34 @@ it('updates an equation before bold text after MathJax replaces its text node', 
   }
 });
 
-it('keeps unchanged equations mounted and clears replaced equations from MathJax', async () => {
+it('updates escaped dollars and equation references after MathJax replaces their text', async () => {
+  const load = jest.spyOn(mathjax, 'loadMathJax').mockImplementation(async callback => { callback?.(); });
+  const typesetPromise = async ([scope]: HTMLElement[]) => {
+    const text = scope.querySelector('p')?.firstChild;
+    const input = text?.textContent ?? '';
+    if (!input.includes('\\eqref')) return;
+    const output = document.createElement('mjx-container');
+    output.textContent = input.replace('\\$', '$').replace(/\\eqref\{([^}]+)\}/, '($1)');
+    text?.parentNode?.replaceChild(output, text);
+  };
+  const get = jest.spyOn(mathjax, 'getMathJax').mockReturnValue({ typesetPromise });
+  const host = document.createElement('div');
+  const root = createRoot(host);
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  try {
+    await React.act(async () => root.render(<LaTeX content={'\\$1 \\eqref{one}<b>total</b>'} />));
+    expect(host.querySelector('mjx-container')?.textContent).toBe('$1 (one)');
+    await React.act(async () => root.render(<LaTeX content={'\\$2 \\eqref{two}<b>total</b>'} />));
+    expect(host.querySelector('mjx-container')?.textContent).toBe('$2 (two)');
+    expect(host.querySelector('b')?.textContent).toBe('total');
+  } finally {
+    React.act(() => root.unmount());
+    get.mockRestore();
+    load.mockRestore();
+  }
+});
+
+it('clears old MathJax output and recompiles the document after heading and macro edits', async () => {
   const load = jest.spyOn(mathjax, 'loadMathJax').mockImplementation(async callback => { callback?.(); });
   const typesetPromise = async ([scope]: HTMLElement[]) => {
     const walker = document.createTreeWalker(scope, NodeFilter.SHOW_TEXT);
@@ -73,26 +100,30 @@ it('keeps unchanged equations mounted and clears replaced equations from MathJax
     }
     for (const text of equations) {
       const output = document.createElement('mjx-container');
-      output.textContent = text.data.slice(1, -1);
+      const macro = scope.textContent?.match(/\\newcommand\{\\answer\}\{(\d+)\}/)?.[1];
+      output.textContent = text.data.slice(1, -1).replace('\\answer', macro ?? '');
       text.replaceWith(output);
     }
   };
-  const typesetClear = jest.fn();
+  const typesetClear = jest.fn(([scope]: HTMLElement[]) => {
+    expect(scope.querySelector('mjx-container')).not.toBeNull();
+  });
   const get = jest.spyOn(mathjax, 'getMathJax').mockReturnValue({ typesetPromise, typesetClear });
   const host = document.createElement('div');
   const root = createRoot(host);
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   try {
-    await React.act(async () => root.render(<LaTeX content={'<h4>Before</h4>\n$x=1$<b>result</b>'} />));
-    const original = host.querySelector('mjx-container')!;
-    expect(original.textContent).toBe('x=1');
-    await React.act(async () => root.render(<LaTeX content={'<h4>After</h4>\n$x=1$<b>result</b>'} />));
-    expect(host.querySelector('mjx-container')).toBe(original);
-    expect(typesetClear).not.toHaveBeenCalled();
-    const scope = original.parentElement;
-    await React.act(async () => root.render(<LaTeX content={'<h4>After</h4>\n$x=2$<b>result</b>'} />));
-    expect(typesetClear).toHaveBeenCalledWith([scope]);
+    const source = (heading: string, n: number) =>
+      '<h4>' + heading + '</h4>\n' + '\\(\\newcommand{\\answer}{' + n + '}\\)\n\n$x=\\answer$<b>result</b>';
+    await React.act(async () => root.render(<LaTeX content={source('Before', 1)} />));
+    expect(host.querySelector('mjx-container')?.textContent).toBe('x=1');
+    await React.act(async () => root.render(<LaTeX content={source('After', 1)} />));
+    expect(host.querySelector('h4')?.textContent).toBe('After');
+    expect(host.querySelector('mjx-container')?.textContent).toBe('x=1');
+    expect(typesetClear).toHaveBeenCalledTimes(1);
+    await React.act(async () => root.render(<LaTeX content={source('After', 2)} />));
     expect(host.querySelector('mjx-container')?.textContent).toBe('x=2');
+    expect(typesetClear).toHaveBeenCalledTimes(2);
   } finally {
     React.act(() => root.unmount());
     get.mockRestore();
@@ -247,13 +278,13 @@ it('renders PSTricks plot labels with literal formatting-tag spellings', async (
   }
 });
 
-it('keeps a multiline matrix in the same MathJax text node as its outer delimiters', async () => {
-  const equation = String.raw`\[
+it.each([['\\[', '\\]'], ['$', '$']])('keeps a multiline matrix within %s math', async (open, close) => {
+  const equation = open + String.raw`
 \begin{matrix}
-1 & 2 \\
+1 & \text{cost $5 <b>} \\
 3 & 4
 \end{matrix}
-\]`;
+` + close;
   const load = jest.spyOn(mathjax, 'loadMathJax').mockImplementation(async callback => { callback?.(); });
   const host = document.createElement('div');
   const root = createRoot(host);
@@ -370,14 +401,16 @@ describe('enumerate', () => {
 });
 
 describe('math', () => {
-  it('renders a block element so paragraphs are not hoisted out', () => {
-    const html = renderToStaticMarkup(
-      React.createElement(math, { lines: ['<p>$x$</p>'] })
-    );
-    expect(html).toMatch(/^<div/);
+  it('renders a block element so paragraphs are not hoisted out', async () => {
     const host = document.createElement('div');
-    host.innerHTML = html;
-    expect(host.querySelector('.math > p')?.textContent).toBe('$x$');
+    const root = createRoot(host);
+    try {
+      await React.act(async () => root.render(React.createElement(math, { lines: ['<p>$x$</p>'] })));
+      expect(host.innerHTML).toMatch(/^<div/);
+      expect(host.querySelector('.math > p')?.textContent).toBe('$x$');
+    } finally {
+      React.act(() => root.unmount());
+    }
   });
 });
 

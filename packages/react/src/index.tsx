@@ -79,7 +79,11 @@ export class LaTeX extends Component<LaTeXProps, LaTeXState> {
           if (ELEMENTS.hasOwnProperty(el.type)) {
             const elementType = el.type as keyof typeof ELEMENTS;
             const Component = ELEMENTS[elementType];
-            this.children.push(createElement(Component as any, { ...el, key: this.children.length }));
+            this.children.push(createElement(Component as any, {
+              ...el,
+              ...(elementType === 'math' ? { documentContent: this.props.content } : {}),
+              key: this.children.length
+            }));
           }
         });
     }
