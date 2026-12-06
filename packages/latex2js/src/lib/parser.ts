@@ -688,6 +688,7 @@ class Parser {
     let mathEnv: string[] | null = null;
     let mathEnd: string | undefined;
     let mathDepth = 0;
+    let displayInParagraph = false;
     let authorBlock: string | undefined;
 
     const flush = (): void => {
@@ -713,8 +714,12 @@ class Parser {
         }
       }
       if (wasInMath || mathEnd) {
-        if (!mathEnv && (wasInline || mathEnd === '$' || mathEnd === '\\)')) {
+        const closesInlineIntoNamedBlock = wasInline &&
+          /^\\end\{(?:align|alignat|equation|eqnarray|gather|multline)\*?\}$/.test(mathEnd ?? '');
+        if (!mathEnv && !closesInlineIntoNamedBlock &&
+            (wasInline || displayInParagraph || mathEnd === '$' || mathEnd === '\\)')) {
           if (line !== '<br>') para.push(line);
+          displayInParagraph = !!mathEnd && mathEnd !== '$' && mathEnd !== '\\)';
           continue;
         }
         if (!mathEnv) {

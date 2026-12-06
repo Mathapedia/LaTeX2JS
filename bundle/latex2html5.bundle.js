@@ -5120,6 +5120,7 @@ var LaTeX2HTML5 = (() => {
       let mathEnv = null;
       let mathEnd;
       let mathDepth = 0;
+      let displayInParagraph = false;
       let authorBlock;
       const flush = () => {
         if (!para.length) return;
@@ -5141,8 +5142,10 @@ var LaTeX2HTML5 = (() => {
           }
         }
         if (wasInMath || mathEnd) {
-          if (!mathEnv && (wasInline || mathEnd === "$" || mathEnd === "\\)")) {
+          const closesInlineIntoNamedBlock = wasInline && /^\\end\{(?:align|alignat|equation|eqnarray|gather|multline)\*?\}$/.test(mathEnd ?? "");
+          if (!mathEnv && !closesInlineIntoNamedBlock && (wasInline || displayInParagraph || mathEnd === "$" || mathEnd === "\\)")) {
             if (line !== "<br>") para.push(line);
+            displayInParagraph = !!mathEnd && mathEnd !== "$" && mathEnd !== "\\)";
             continue;
           }
           if (!mathEnv) {

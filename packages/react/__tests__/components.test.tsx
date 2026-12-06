@@ -290,6 +290,31 @@ it.each([['\\[', '\\]'], ['$', '$']])('keeps a multiline matrix within %s math',
   }
 });
 
+it.each([
+  ['\\[', '\\]', false],
+  ['$$', '$$', false],
+  ['\\begin{equation}', '\\end{equation}', true],
+])('preserves the paragraph boundary when multiline inline math ends before %s', async (open, close, separate) => {
+  const load = jest.spyOn(mathjax, 'loadMathJax').mockImplementation(async callback => { callback?.(); });
+  const host = document.createElement('div');
+  const root = createRoot(host);
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  const inline = '$a+\nb$ ';
+  const display = open + '\nc\n' + close;
+  try {
+    await React.act(async () => root.render(<LaTeX content={inline + display + '\n\nAfter.'} />));
+    const math = host.querySelector('.math')!;
+    expect(Array.from(math.querySelectorAll('p'), p => p.textContent)).toEqual(
+      [separate ? inline : inline + display, 'After.']
+    );
+    expect(Array.from(math.childNodes).filter(node => node.nodeType === Node.TEXT_NODE)
+      .map(node => node.textContent?.trim()).filter(Boolean)).toEqual(separate ? [display] : []);
+  } finally {
+    React.act(() => root.unmount());
+    load.mockRestore();
+  }
+});
+
 it('does not let a price or a URL dollar sign suppress prose formatting', async () => {
   const content = String.raw`Cost $5 <b>each</b>.
 \href{https://example.com/?price=$5}{Price} <em>today</em>.
